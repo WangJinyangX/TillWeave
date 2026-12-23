@@ -1,0 +1,107 @@
+import copy
+import unittest
+
+from deploy.inspect_candidate import FIELDS, inspect_fields, postgres_ref, summarize_report
+
+SHA = "a" * 40
+DIGEST = "sha256:" + "b" * 64
+LAYER = "sha256:" + "c" * 64
+REF = "tillweave-inspection-api:sha-" + SHA
+RAW = {"os": "linux", "architecture": "amd64", "id": DIGEST, "layers": [LAYER],
+       "source": "https://github.com/WangJinyangX/TillWeave", "revision": SHA, "version": "v1.1.0"}
+IMAGE = inspect_fields(RAW, REF, SHA, "v1.1.0")
+REPORT = {
+    "SchemaVersion": 2, "ArtifactName": REF, "ArtifactType": "container_image",
+    "Trivy": {"Version": "0.77.0"}, "Metadata": {"ImageID": DIGEST, "DiffIDs": [LAYER]},
+    "Results": [{"Target": "private-free-form-target", "Class": "os-pkgs", "Type": "alpine", "Packages": [{"Name": "example"}]}],
+}
+
+
+class InspectionTest(unittest.TestCase):
+    def test_exact_identity_and_external_pin(self):
+        self.assertEqual(IMAGE["orderedDiffIds"], [LAYER])
+        self.assertIn("{{json .ID}}", FIELDS)
+        self.assertNotIn("{{json .Id}}", FIELDS)
+        self.assertNotIn("repoDigests", IMAGE)
+        db = "postgres@" + DIGEST
+        self.assertEqual(postgres_ref("x-postgres: &postgres " + db + "\n"), db)
+        external = inspect_fields({**RAW, "repoDigests": ["docker.io/library/" + db]},
+                                  db, SHA, "v1.1.0", external=True)
+        self.assertEqual(external["externalSource"], "official-postgres")
+        with self.assertRaises(ValueError):
+            inspect_fields(RAW, db, SHA, "v1.1.0", external=True)
+        with self.assertRaises(ValueError):
+            postgres_ref("x-postgres: &postgres postgres:latest")
+
+    def test_reject_wrong_identity(self):
+        for key, value in (("revision", "d" * 40), ("source", "unrelated"), ("layers", []),
+                           ("architecture", "arm64"), ("id", None)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                inspect_fields({**RAW, key: value}, REF, SHA, "v1.1.0")
+
+    def test_scan_summary_does_not_export_raw_report(self):
+        result = summarize_report(REPORT, "e" * 64, 0, REF, IMAGE)
+        self.assertEqual(result["status"], "clear")
+        self.assertEqual(result["packageCounts"]["os-pkgs"], 1)
+        self.assertNotIn("private-free-form-target", str(result))
+        self.assertNotIn("example", str(result))
+
+    def test_known_findings_are_not_zero_or_raw_data(self):
+        report = copy.deepcopy(REPORT)
+        report["Results"].append({"Target": "fixture", "Class": "secret",
+                                  "Secrets": [{"RuleID": "fixture-rule", "Match": "private fixture never export"}]})
+        result = summarize_report(report, "e" * 64, 1, REF, IMAGE)
+        self.assertEqual(result["status"], "findings")
+        self.assertEqual(result["findingCounts"]["Secrets"], 1)
+        self.assertNotIn("private fixture", str(result))
+        with self.assertRaises(ValueError):
+            summarize_report(report, "e" * 64, 0, REF, IMAGE)
+
+    def test_malformed_scope_and_failed_execution_fail_closed(self):
+        for change in ({"Results": []}, {"Results": None}, {"Metadata": {"ImageID": DIGEST, "DiffIDs": []}},
+                       {"ArtifactName": "different"}, {"Trivy": {"Version": "0.0.0"}}):
+            with self.subTest(change=list(change)), self.assertRaises(ValueError):
+                summarize_report({**REPORT, **change}, "e" * 64, 0, REF, IMAGE)
+        with self.assertRaises(ValueError):
+            summarize_report(REPORT, "e" * 64, 1, REF, IMAGE)
+
+    def test_tracked_source_requires_package_scope(self):
+        report = {**REPORT, "ArtifactType": "filesystem", "ArtifactName": "/fixture"}
+        with self.assertRaises(ValueError):
+            summarize_report(report, "f" * 64, 0, "/fixture")
+        report["Results"] = [{"Target": "fixture", "Class": "lang-pkgs", "Type": "npm", "Packages": [{"Name": "lib"}]}]
+        with self.assertRaises(ValueError):
+            summarize_report(report, "f" * 64, 0, "/fixture")
+        report["Results"].append({"Target": "Dockerfile", "Class": "config", "Type": "dockerfile",
+                                  "MisconfSummary": {"Successes": 1, "Failures": 0},
+                                  "Misconfigurations": [{"ID": "fixture-check", "Status": "PASS"}]})
+        clear = summarize_report(report, "f" * 64, 0, "/fixture")
+        self.assertEqual(clear["status"], "clear")
+        self.assertEqual(clear["configurationChecks"], {"passed": 1, "failed": 0})
+        config = report["Results"][-1]
+        config["Misconfigurations"][0]["Status"] = "FAIL"
+        config["MisconfSummary"] = {"Successes": 0, "Failures": 1}
+        failure = summarize_report(report, "f" * 64, 1, "/fixture")
+        self.assertEqual(failure["findingCounts"]["Misconfigurations"], 1)
+        with self.assertRaises(ValueError):
+            summarize_report(report, "f" * 64, 0, "/fixture")
+        config["MisconfSummary"]["Failures"] = 0
+        with self.assertRaises(ValueError):
+            summarize_report(report, "f" * 64, 1, "/fixture")
+        config["MisconfSummary"] = {"Successes": 0, "Failures": 0}
+        config["Misconfigurations"][0]["Status"] = "EXCEPTION"
+        with self.assertRaises(ValueError):
+            summarize_report(report, "f" * 64, 0, "/fixture")
+
+    def test_unknown_class_type_or_disabled_fields_rejected(self):
+        for change in ({"Class": "unknown"}, {"Type": "unlisted"},
+                       {"Licenses": []}, {"CryptoAssets": []}, {"ExperimentalModifiedFindings": []},
+                       {"Secrets": []}, {"Vulnerabilities": [{}]}, {"UnrecognizedPayload": []}):
+            report = copy.deepcopy(REPORT)
+            report["Results"][0].update(change)
+            with self.subTest(change=list(change)), self.assertRaises(ValueError):
+                summarize_report(report, "e" * 64, 0, REF, IMAGE)
+
+
+if __name__ == "__main__":
+    unittest.main()
