@@ -32,7 +32,7 @@ services:
       - source: db_api
         target: TW_API_PASSWORD
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/csrf"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/health"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -58,7 +58,7 @@ services:
     ports:
       - "127.0.0.1:${TW_WEB_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/csrf"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/health"]
       interval: 5s
       timeout: 3s
       retries: 12

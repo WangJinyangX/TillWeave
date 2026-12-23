@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
@@ -42,6 +43,7 @@ class SessionSecurity {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JdbcClient db) throws Exception {
         return http.authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                 .requestMatchers("/api/csrf", "/api/login").permitAll()
                 .anyRequest().authenticated())
             .requestCache(cache -> cache.disable())

@@ -297,6 +297,7 @@ GET `/api/companies/{company}/uploads/pending` 按企业、门店、来源和批
 
 | 请求 | 输入与结果 |
 | --- | --- |
+| `GET /api/health` | HTTP 204；只读应用健康检查，不创建会话。 |
 | `GET /api/csrf` | 返回 JSON 字段 `token`。所有 POST 均需在 `X-CSRF-TOKEN` 中提交当前值，失配返回 403 |
 | `POST /api/login` | 表单字段 `username`、`password`。成功 204 并更新会话，需重新获取 CSRF 令牌。认证失败 401，超出限额 429 |
 | `GET /api/session` | 登录后返回 JSON 字段 `login` 与 `accountId`，未登录或账户停用返回 401 |

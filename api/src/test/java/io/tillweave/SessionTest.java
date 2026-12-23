@@ -71,6 +71,26 @@ class SessionTest {
     }
 
     @Test
+    void readOnlyHealthDoesNotInitializeAnonymousSession() throws Exception {
+        assertEquals("isolated", System.getenv("TW_TEST_CLUSTER"));
+        var probeCookies = new CookieManager();
+        var probe = HttpClient.newBuilder().cookieHandler(probeCookies).build();
+        for (int i = 0; i < 3; i++) {
+            var result = send(probe, "health", null, null);
+            assertEquals(204, result.statusCode());
+            assertTrue(result.body().isEmpty());
+            assertTrue(result.headers().allValues("Set-Cookie").isEmpty());
+            assertTrue(probeCookies.getCookieStore().getCookies().isEmpty());
+        }
+        assertEquals(401, send(probe, "session", null, null).statusCode());
+        assertEquals(403, send(probe, "health", "x=1", null).statusCode());
+        var token = csrf(probe);
+        assertFalse(token.isBlank());
+        assertFalse(probeCookies.getCookieStore().getCookies().isEmpty());
+        assertEquals(401, send(probe, "health", "x=1", token).statusCode());
+    }
+
+    @Test
     void auditIsSeparateAndTenantScoped() throws Exception {
         assertEquals("isolated", System.getenv("TW_TEST_CLUSTER"));
         String company = "a0000000-0000-0000-0000-000000000001";
