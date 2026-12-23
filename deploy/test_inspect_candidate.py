@@ -3,7 +3,8 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from deploy.inspect_candidate import FIELDS, inspect_fields, postgres_ref, scan, scan_diagnostic, summarize_report
+from deploy.inspect_candidate import (FIELDS, fatal_category, inspect_fields, postgres_ref, preflight_databases,
+                                      scan, scan_diagnostic, summarize_report)
 
 SHA = "a" * 40
 DIGEST = "sha256:" + "b" * 64
@@ -126,14 +127,14 @@ class InspectionTest(unittest.TestCase):
                 patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
             with self.assertRaises(ValueError):
                 scan("scanner", "fs", "/fixture", path, stage="tracked-source")
-            diagnostic.assert_called_once_with("tracked-source", "MISSING_REPORT", 2)
+            diagnostic.assert_called_once_with("tracked-source", "MISSING_REPORT", 2, fatal="UNCLASSIFIED_FATAL")
         path.is_file.return_value = True
         path.read_bytes.return_value = b"invalid JSON private fixture"
         with patch("deploy.inspect_candidate.subprocess.run", return_value=Mock(returncode=1)), \
                 patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
             with self.assertRaises(ValueError):
                 scan("scanner", "fs", "/fixture", path, stage="tracked-source")
-            diagnostic.assert_called_once_with("tracked-source", "REPORT_JSON", 1)
+            diagnostic.assert_called_once_with("tracked-source", "REPORT_JSON", 1, fatal="UNCLASSIFIED_FATAL")
 
     def test_normal_scan_unchanged_and_no_error_diagnostic(self):
         path = Mock()
@@ -155,7 +156,45 @@ class InspectionTest(unittest.TestCase):
                 patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
             with self.assertRaises(ValueError):
                 scan("scanner", "image", REF, path, IMAGE, stage="api")
-            diagnostic.assert_called_once_with("api", "RESULT_SCOPE", 0, report, REF)
+            diagnostic.assert_called_once_with("api", "RESULT_SCOPE", 0, report, REF, "UNCLASSIFIED_FATAL")
+
+    def test_official_fatal_classification_is_static_and_redacted(self):
+        prefix = b"2026-12-23T09:00:00Z\tFATAL\tFatal error\t"
+        for message, expected in (
+            (b"run error: init error: DB error: failed to download vulnerability DB: private", "VULNERABILITY_DATABASE"),
+            (b"run error: init error: DB error: Java DB error: private", "JAVA_DATABASE"),
+            (b"flag error: private", "FLAG_VALIDATION"),
+            (b"run error: filesystem scan error: private", "FILESYSTEM_SCAN"),
+            (b"run error: report error: private", "REPORT_WRITE"),
+            (b"private unknown failure", "UNCLASSIFIED_FATAL"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(fatal_category(prefix + message + b"\n"), expected)
+        self.assertEqual(fatal_category(b"not a fatal record: run error: init error: DB error: private"), "UNCLASSIFIED_FATAL")
+        self.assertEqual(fatal_category(b""), "UNCLASSIFIED_FATAL")
+        result = scan_diagnostic("tracked-source", "MISSING_REPORT", 1, fatal="private")
+        self.assertEqual(result["fatalCategory"], "UNCLASSIFIED_FATAL")
+        self.assertNotIn("private", str(result))
+
+    def test_database_preflight_uses_separate_official_commands_and_rejects_failure(self):
+        with patch("deploy.inspect_candidate.run_scanner", return_value=(0, "UNCLASSIFIED_FATAL")) as runner:
+            preflight_databases("scanner")
+            self.assertEqual([entry.args[0] for entry in runner.call_args_list],
+                             [["scanner", "fs", "--download-db-only", "--no-progress"],
+                              ["scanner", "fs", "--download-java-db-only", "--no-progress"]])
+        with patch("deploy.inspect_candidate.run_scanner",
+                   side_effect=[(0, "UNCLASSIFIED_FATAL"), (1, "JAVA_DATABASE")]) as runner, \
+                patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
+            with self.assertRaises(ValueError):
+                preflight_databases("scanner")
+            self.assertEqual(runner.call_count, 2)
+            diagnostic.assert_called_once_with("java-db", "DATABASE_PREFLIGHT", 1, fatal="JAVA_DATABASE")
+        with patch("deploy.inspect_candidate.run_scanner",
+                   return_value=(1, "UNCLASSIFIED_FATAL")) as runner, \
+                patch("deploy.inspect_candidate.emit_scan_diagnostic"):
+            with self.assertRaises(ValueError):
+                preflight_databases("scanner")
+            self.assertEqual(runner.call_count, 1)
 
 
 if __name__ == "__main__":
