@@ -11,7 +11,7 @@ compose() {
     if [ -n "${TW_IMAGE_FILE:-}" ]; then
         set -- -f "$TW_IMAGE_FILE" "$@"
     fi
-    docker compose -f compose.yml -f compose.app.yml "$@"
+    docker compose -f compose.yaml "$@"
 }
 # Serialize initialization against real account creation. The marker exists only on demo volumes.
 {

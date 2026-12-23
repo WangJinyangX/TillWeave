@@ -56,7 +56,9 @@ TillWeave 是面向多门店企业的经营分析应用。总部运营可以比�
 
 ### 使用预构建镜像
 
-从[发布页](https://github.com/WangJinyangX/TillWeave/releases/latest)获取同一版本的源码、`compose.release.yml` 和 `SHA256SUMS`，将后两个文件放到解压后的源码根目录。配置好上面的四个口令后执行以下命令。v1.0.0 附件使用迁移前的仓库地址，先校验原件，再生成只更新仓库前缀的本地副本，保留全部镜像摘要。保留 `TW_IMAGE_FILE`，以便演示安装也使用同版 Worker。
+当前正式发行版 v1.0.0 使用旧版部署入口。请始终解压同一正式标签的源码，而不是将历史附件混用于新的 main 源码。以下历史发行命令与该标签保持一致。
+
+从[v1.0.0 发布页](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.0.0)获取同一版本的源码、`compose.release.yml` 和 `SHA256SUMS`，将后两个文件放到解压后的源码根目录。配置好上面的四个口令后执行以下命令。v1.0.0 附件使用迁移前的仓库地址，先校验原件，再生成只更新仓库前缀的本地副本，保留全部镜像摘要。保留 `TW_IMAGE_FILE`，以便演示安装也使用同版 Worker。
 
 ```sh
 grep '  compose\.release\.yml$' SHA256SUMS | sha256sum -c - &&
@@ -76,13 +78,13 @@ grep '  compose\.agent\.release\.yml$' SHA256SUMS | sha256sum -c - &&
 
 ### 从源码构建
 
-首次构建需能访问基础镜像和依赖仓库。使用新终端或先取消 `TW_IMAGE_FILE`。
+仓库当前源码使用根目录 `compose.yaml` 作为完整应用默认入口；数据库迁移定义由 `deploy/compose/database.yaml` 共享，可选调查服务位于 `deploy/compose/agent.yaml`。首次构建需能访问基础镜像和依赖仓库。使用新终端或先取消 `TW_IMAGE_FILE`。
 
 ```sh
 export COMPOSE_PROJECT_NAME=tillweave-app-dev
-docker compose -f compose.yml -f compose.app.yml config -q
-docker compose -f compose.yml -f compose.app.yml up -d --build --wait
-docker compose -f compose.yml -f compose.app.yml ps -a
+docker compose -f compose.yaml config -q
+docker compose -f compose.yaml up -d --build --wait
+docker compose -f compose.yaml ps -a
 ```
 
 ### 检查启动结果
@@ -109,10 +111,10 @@ sh demo/install.sh
 
 ### 自行创建平台和企业
 
-仅在未导入演示的新环境执行一次。确认项目和数据库正确，在受控终端运行以下命令，按提示输入平台登录名、新口令和迁移角色口令。
+仅在未导入演示的新环境执行一次。确认项目和数据库正确，在受控终端运行以下命令；镜像安装沿用该版本的启动 Compose 参数。按提示输入平台登录名、新口令和迁移角色口令。
 
 ```sh
-docker compose -f compose.yml -f compose.app.yml run --rm --no-deps api --init-platform
+docker compose -f compose.yaml run --rm --no-deps api --init-platform
 ```
 
 按[平台管理接口](docs/reference.md#平台管理)开通企业及首位管理员，再配置组织、授权成员并导入已结束时段的数据。平台身份不自动获得企业业务权限。
@@ -125,10 +127,10 @@ docker compose -f compose.yml -f compose.app.yml run --rm --no-deps api --init-p
 - Python Agent 使用 `gpt-5.4-mini-2026-03-17`，基于脱敏事实调用覆盖、对比、商品贡献、交易和复盘工具。只支持预设问题。调查最多取证六次，限时 30 秒。
 - 两期不可比时先显示缺口。已发送的外部请求即使取消或遇到版本变化也可能产生费用。遇到版本冲突时，等补传完成后点击「刷新调查范围」，核对刷新后的门店、商品和时段，再决定是否重新提问。
 
-如需启用，先确认允许向外部模型提供脱敏事实并承担费用。另准备随机内部令牌 `TW_AGENT_TOKEN` 和 `TW_MODEL_KEY_FILE`，后者是仓库及构建上下文之外的受限密钥文件路径。用下面的命令启动，之后查看状态、日志和停止时也带上第三个 Compose 文件。
+如需启用，先确认允许向外部模型提供脱敏事实并承担费用。另准备随机内部令牌 `TW_AGENT_TOKEN` 和 `TW_MODEL_KEY_FILE`，后者是仓库及构建上下文之外的受限密钥文件路径。用下面的命令启动，之后查看状态、日志和停止时也带上可选 Agent 覆盖文件。如果使用历史 v1.0.0 镜像，请使用上面对应标签源码中的 Compose 参数与同版调查镜像附件。
 
 ```sh
-docker compose -f compose.yml -f compose.app.yml -f compose.agent.yml up -d --build --wait
+docker compose -f compose.yaml -f deploy/compose/agent.yaml up -d --build --wait
 ```
 
 调查服务的健康检查仅检查本地配置。实际模型验收和普通 CI 的模拟响应分开记录，见[调查服务](docs/reference.md#调查服务)与[合成数据模型验收](CONTRIBUTING.md#合成数据模型验收)。
@@ -154,14 +156,15 @@ flowchart LR
 | [agent](agent/) | 与外部模型通信并验证结构化响应 |
 | [db](db/) | 数据库角色、迁移、租户行级策略与隔离测试 |
 | [demo](demo/) · [ops](ops/) | 合成批次与空库演示、数据库备份和恢复 |
+| [deploy/compose](deploy/compose/) · [compose.yaml](compose.yaml) | 数据库共享定义、可选调查场景和完整应用默认编排 |
 
 ## 停止、排错与限制
 
-以下命令适用于未启用调查服务的完整应用。
+以下命令适用于未启用调查服务的当前源码完整应用。使用正式镜像或可选调查服务时，保留启动时的 Compose 文件组合和项目名。
 
 ```sh
-docker compose -f compose.yml -f compose.app.yml logs --tail 50 migrate api worker
-docker compose -f compose.yml -f compose.app.yml stop
+docker compose -f compose.yaml logs --tail 50 migrate api worker
+docker compose -f compose.yaml stop
 ```
 
 - **网页打不开**　先查服务状态与端口冲突。迁移失败时保留原卷，先查看迁移日志。分享日志前移除机密和业务数据。

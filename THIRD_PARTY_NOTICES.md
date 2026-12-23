@@ -27,6 +27,6 @@ TillWeave 自有源码按 [MIT](LICENSE) 许可提供。外部包和镜像保留
 
 ## 容器和分发
 
-基础镜像及其摘要见 [Compose](compose.yml) 和各服务的 Dockerfile（[API](api/Dockerfile)、[Web](web/Dockerfile)、[Worker](worker/Dockerfile)、[调查服务](agent/Dockerfile)）。构建工具、操作系统包、JRE、Python、Nginx、PostgreSQL 及其辅助程序各有独立的许可和源码来源。数据库镜像包含 gosu 等组件。
+基础镜像及其摘要见 [Compose 数据库定义](deploy/compose/database.yaml) 和各服务的 Dockerfile（[API](api/Dockerfile)、[Web](web/Dockerfile)、[Worker](worker/Dockerfile)、[调查服务](agent/Dockerfile)）。构建工具、操作系统包、JRE、Python、Nginx、PostgreSQL 及其辅助程序各有独立的许可和源码来源。数据库镜像包含 gosu 等组件。
 
 分发镜像前，按目标架构和最终摘要复核软件清单、许可证全文、版权和 NOTICE，以及需要随附或提供的对应源码和获取方式。此处的索引仅描述源码仓库与构建方式。

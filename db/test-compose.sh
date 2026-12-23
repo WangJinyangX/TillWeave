@@ -7,7 +7,7 @@ TW_DB_ADMIN=$(openssl rand -hex 32)
 TW_DB_MIGRATE=$(openssl rand -hex 32)
 export TW_DB_ADMIN TW_DB_MIGRATE
 compose() {
-    docker compose -p "$project" -f compose.yml -f db/test/compose.yml "$@"
+    docker compose -p "$project" --project-directory deploy/compose -f deploy/compose/database.yaml -f db/test/compose.yml "$@"
 }
 sql() {
     compose exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d tillweave -Atc "$1"

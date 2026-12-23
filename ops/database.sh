@@ -7,7 +7,7 @@ export MSYS_NO_PATHCONV=1
 : "${2:?Usage: sh ops/database.sh backup-or-restore directory}"
 dir=$2
 compose() {
-    docker compose -f compose.yml -f compose.app.yml "$@"
+    docker compose -f compose.yaml "$@"
 }
 database() {
     compose exec -T db "$@"

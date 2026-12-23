@@ -1,13 +1,23 @@
+name: tillweave-dev
+
 x-logs: &logs
   driver: local
   options: {max-size: "10m", max-file: "3"}
 
 services:
   db:
+    extends:
+      file: deploy/compose/database.yaml
+      service: db
     logging: *logs
     secrets: [db_api, db_worker]
     volumes:
       - ./db/init-application.sh:/docker-entrypoint-initdb.d/03-application.sh:ro
+
+  migrate:
+    extends:
+      file: deploy/compose/database.yaml
+      service: migrate
 
   api:
     build: ./api
@@ -53,7 +63,15 @@ services:
       timeout: 3s
       retries: 12
 
+# The extended services use these project-level resources.
+volumes:
+  pgdata:
+
 secrets:
+  db_admin:
+    environment: TW_DB_ADMIN
+  db_migrate:
+    environment: TW_DB_MIGRATE
   db_api:
     environment: TW_DB_API
   db_worker:

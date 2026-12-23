@@ -11,7 +11,7 @@ TW_AGENT_TOKEN=$(openssl rand -hex 32)
 TW_MODEL_KEY_FILE=./LICENSE
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_AGENT_TOKEN TW_MODEL_KEY_FILE TW_WEB_PORT=0
 compose() {
-    docker compose -p "$project" -f compose.yml -f compose.app.yml -f compose.agent.yml -f db/test/app.yml "$@"
+    docker compose -p "$project" -f compose.yaml -f deploy/compose/agent.yaml -f db/test/app.yml "$@"
 }
 trap 'compose down' EXIT
 compose config -q
