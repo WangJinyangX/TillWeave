@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, mock_open, patch
 
 from deploy.inspect_candidate import (FIELDS, fatal_category, inspect_fields, main, postgres_ref, preflight_databases,
-                                      scan, scan_diagnostic, scan_source, source_preflight, summarize_report)
+                                      scan, scan_diagnostic, scan_source, source_preflight, source_preflight_summary, summarize_report)
 
 SHA = "a" * 40
 DIGEST = "sha256:" + "b" * 64
@@ -14,6 +14,10 @@ REF = "tillweave-inspection-api:sha-" + SHA
 RAW = {"os": "linux", "architecture": "amd64", "id": DIGEST, "layers": [LAYER],
        "source": "https://github.com/WangJinyangX/TillWeave", "revision": SHA, "version": "v1.1.0"}
 IMAGE = inspect_fields(RAW, REF, SHA, "v1.1.0")
+SOURCE_CLEAR = {"status": "clear", "exitCode": 0,
+                "findingCounts": {"Vulnerabilities": 0, "Secrets": 0, "Misconfigurations": 0}}
+SOURCE_NONCLEAR = {"status": "findings", "exitCode": 1,
+                   "findingCounts": {"Vulnerabilities": 1, "Secrets": 0, "Misconfigurations": 0}}
 REPORT = {
     "SchemaVersion": 2, "ArtifactName": REF, "ArtifactType": "container_image",
     "Trivy": {"Version": "0.77.0"}, "Metadata": {"ImageID": DIGEST, "DiffIDs": [LAYER]},
@@ -210,10 +214,10 @@ class InspectionTest(unittest.TestCase):
             calls.attach_mock(identity, "identity")
             calls.attach_mock(databases, "databases")
             calls.attach_mock(source, "source")
-            source.return_value = {"status": "clear"}
+            source.return_value = SOURCE_CLEAR
             self.assertEqual(source_preflight("scanner", "tracked"), 0)
             self.assertEqual([call[0] for call in calls.mock_calls], ["identity", "databases", "source"])
-            source.return_value = {"status": "findings"}
+            source.return_value = SOURCE_NONCLEAR
             self.assertEqual(source_preflight("scanner", "tracked"), 1)
             source.side_effect = ValueError("invalid fixture")
             with self.assertRaises(ValueError):
@@ -229,6 +233,54 @@ class InspectionTest(unittest.TestCase):
                 source_preflight("scanner", "tracked")
             databases.assert_not_called()
 
+    def test_source_preflight_aggregate_is_only_fixed_counts_and_status(self):
+        report = {**REPORT, "ArtifactType": "filesystem", "ArtifactName": "/private-fixture"}
+        report["Results"] = [
+            {"Target": "private-path", "Class": "lang-pkgs", "Type": "npm",
+             "Packages": [{"Name": "private-package"}],
+             "Vulnerabilities": [{"VulnerabilityID": "private-fixture-id"}]},
+            {"Target": "private-path", "Class": "secret",
+             "Secrets": [{"RuleID": "private-fixture-rule", "Match": "private-fixture-value"}]},
+            {"Target": "private-path", "Class": "config", "Type": "dockerfile",
+             "MisconfSummary": {"Successes": 0, "Failures": 1},
+             "Misconfigurations": [{"ID": "private-fixture-check", "Status": "FAIL"}]},
+        ]
+        strict = summarize_report(report, "e" * 64, 1, "/private-fixture")
+        expected = {"status": "findings",
+                    "findingCounts": {"Vulnerabilities": 1, "Secrets": 1, "Misconfigurations": 1}}
+        with patch("deploy.inspect_candidate.context"), patch("deploy.inspect_candidate.preflight_databases"), \
+                patch("deploy.inspect_candidate.scan_source", return_value={**strict, "extra": "private-fixture"}), \
+                patch("builtins.print") as output:
+            self.assertEqual(source_preflight("scanner", "tracked"), 1)
+            output.assert_called_once()
+            text = output.call_args.args[0]
+            self.assertTrue(text.startswith("Candidate source preflight aggregate: "))
+            self.assertEqual(json.loads(text.split(": ", 1)[1]), expected)
+            self.assertNotIn("private", text)
+            self.assertNotIn("reportSha256", text)
+        self.assertEqual(source_preflight_summary(SOURCE_CLEAR),
+                         {"status": "clear", "findingCounts": SOURCE_CLEAR["findingCounts"]})
+
+    def test_source_preflight_bad_summary_fails_without_aggregate(self):
+        counts = SOURCE_CLEAR["findingCounts"]
+        for bad in (
+                None, {"status": "unknown"},
+                {**SOURCE_CLEAR, "status": "private-fixture"},
+                {**SOURCE_CLEAR, "exitCode": False},
+                {**SOURCE_CLEAR, "exitCode": 1},
+                {**SOURCE_CLEAR, "findingCounts": {**counts, "unknown": 0}},
+                {**SOURCE_CLEAR, "findingCounts": {**counts, "Secrets": True}},
+                {**SOURCE_CLEAR, "findingCounts": {**counts, "Secrets": -1}},
+                {**SOURCE_CLEAR, "findingCounts": {**counts, "Secrets": 1_000_001}},
+                {**SOURCE_NONCLEAR, "findingCounts": counts}):
+            with self.subTest(bad=bad), patch("deploy.inspect_candidate.context"), \
+                    patch("deploy.inspect_candidate.preflight_databases"), \
+                    patch("deploy.inspect_candidate.scan_source", return_value=bad), \
+                    patch("builtins.print") as output:
+                with self.assertRaises(ValueError):
+                    source_preflight("scanner", "tracked")
+                output.assert_not_called()
+
     def test_source_scan_uses_fresh_private_report(self):
         with patch("deploy.inspect_candidate.tempfile.TemporaryDirectory") as directory, \
                 patch("deploy.inspect_candidate.scan", return_value={"status": "clear"}) as scanner:
@@ -239,8 +291,8 @@ class InspectionTest(unittest.TestCase):
             directory.return_value.__exit__.assert_called_once()
 
     def test_final_scan_does_not_reuse_passing_preflight(self):
-        clear = {"status": "clear"}
-        findings = {"status": "findings"}
+        clear = SOURCE_CLEAR
+        findings = SOURCE_NONCLEAR
         output = mock_open()
         with patch("deploy.inspect_candidate.context", return_value=(SHA, "v1.1.0", "1", "1")), \
                 patch("deploy.inspect_candidate.preflight_databases") as databases, \

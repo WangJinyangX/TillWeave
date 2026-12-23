@@ -328,12 +328,31 @@ def scan_source(scanner, tracked):
                     Path(private) / "source.json", stage="tracked-source")
 
 
+def source_preflight_summary(summary):
+    # Consume only the already strict source scan result. Even if its shape
+    # changes, never emit unbounded or arbitrary scanner output.
+    if not isinstance(summary, dict):
+        raise ValueError("Invalid source preflight summary")
+    counts = summary.get("findingCounts")
+    if (not isinstance(counts, dict) or set(counts) != set(FINDINGS)
+            or any(type(count) is not int or not 0 <= count <= 1_000_000
+                   for count in counts.values())):
+        raise ValueError("Invalid source preflight counts")
+    expected = "findings" if any(counts.values()) else "clear"
+    if (summary.get("status") != expected or type(summary.get("exitCode")) is not int
+            or summary["exitCode"] != int(expected != "clear")):
+        raise ValueError("Inconsistent source preflight summary")
+    return {"status": expected, "findingCounts": {key: counts[key] for key in FINDINGS}}
+
+
 def source_preflight(scanner, tracked):
     context()
     preflight_databases(scanner)
-    # A fresh, full scan is required again after the builds. No preflight
-    # result or raw report is retained or accepted as final evidence.
-    return int(scan_source(scanner, tracked)["status"] != "clear")
+    # A fresh, full scan is required again after the builds. The preliminary
+    # aggregate is diagnostic only, not a final report or release evidence.
+    summary = source_preflight_summary(scan_source(scanner, tracked))
+    print("Candidate source preflight aggregate: " + json.dumps(summary, sort_keys=True), flush=True)
+    return int(summary["status"] != "clear")
 
 
 def main(scanner, tracked, output):
