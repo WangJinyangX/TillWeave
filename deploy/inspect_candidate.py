@@ -188,7 +188,7 @@ FATAL_PREFIXES = (
     ("flag bind error:", "FLAG_VALIDATION"),
     ("flag error:", "FLAG_VALIDATION"),
     ("unknown flag:", "FLAG_VALIDATION"),
-    ("run error: filesystem scan error:", "FILESYSTEM_SCAN"),
+    ("run error: fs scan error:", "FILESYSTEM_SCAN"),
     ("run error: image scan error:", "IMAGE_SCAN"),
     ("run error: filter error:", "FILTER"),
     ("run error: report error:", "REPORT_WRITE"),
@@ -306,7 +306,7 @@ def scan(scanner, target_type, target, raw_path, identity=None, *, stage):
         raise
 
 
-def main(scanner, tracked, output):
+def context():
     source = os.environ["EXPECTED_SOURCE"]
     version = os.environ["INTENDED_VERSION"]
     run = os.environ["GITHUB_RUN_ID"]
@@ -316,6 +316,26 @@ def main(scanner, tracked, output):
             or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version)
             or not all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run, attempt))):
         raise ValueError("Unexpected source or workflow identity")
+    return source, version, run, attempt
+
+
+def scan_source(scanner, tracked):
+    with tempfile.TemporaryDirectory(prefix="tillweave-source-scan-") as private:
+        print("Inspecting tracked source", flush=True)
+        return scan(scanner, "fs", str(Path(tracked).resolve()),
+                    Path(private) / "source.json", stage="tracked-source")
+
+
+def source_preflight(scanner, tracked):
+    context()
+    preflight_databases(scanner)
+    # A fresh, full scan is required again after the builds. No preflight
+    # result or raw report is retained or accepted as final evidence.
+    return int(scan_source(scanner, tracked)["status"] != "clear")
+
+
+def main(scanner, tracked, output):
+    source, version, run, attempt = context()
     tracked = str(Path(tracked).resolve())
     database = postgres_ref((Path(tracked) / "deploy/compose/database.yaml").read_text(encoding="utf-8"))
     refs = {component: f"tillweave-inspection-{component}:sha-{source}"
@@ -324,11 +344,9 @@ def main(scanner, tracked, output):
     command("docker", "pull", "--platform", "linux/amd64", database)
     images = {name: inspect_image(ref, source, version, name == "db") for name, ref in refs.items()}
     preflight_databases(scanner)
-    scans = {}
+    scans = {"tracked-source": scan_source(scanner, tracked)}
     with tempfile.TemporaryDirectory(prefix="tillweave-candidate-") as private:
         raw_dir = Path(private)
-        print("Inspecting tracked source", flush=True)
-        scans["tracked-source"] = scan(scanner, "fs", tracked, raw_dir / "source.json", stage="tracked-source")
         for name, ref in refs.items():
             print(f"Inspecting {name}", flush=True)
             scans[name] = scan(scanner, "image", ref, raw_dir / f"{name}.json", images[name], stage=name)
@@ -349,6 +367,8 @@ def main(scanner, tracked, output):
 
 if __name__ == "__main__":
     try:
+        if len(sys.argv) == 4 and sys.argv[1] == "--source-preflight":
+            sys.exit(source_preflight(*sys.argv[2:]))
         sys.exit(main(*sys.argv[1:]))
     except (ValueError, KeyError, OSError, TypeError, subprocess.CalledProcessError):
         # No raw scanner data, subprocess output or configuration in CI logs.

@@ -1,10 +1,11 @@
 import copy
 import json
+from pathlib import Path
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
-from deploy.inspect_candidate import (FIELDS, fatal_category, inspect_fields, postgres_ref, preflight_databases,
-                                      scan, scan_diagnostic, summarize_report)
+from deploy.inspect_candidate import (FIELDS, fatal_category, inspect_fields, main, postgres_ref, preflight_databases,
+                                      scan, scan_diagnostic, scan_source, source_preflight, summarize_report)
 
 SHA = "a" * 40
 DIGEST = "sha256:" + "b" * 64
@@ -164,7 +165,8 @@ class InspectionTest(unittest.TestCase):
             (b"run error: init error: DB error: failed to download vulnerability DB: private", "VULNERABILITY_DATABASE"),
             (b"run error: init error: DB error: Java DB error: private", "JAVA_DATABASE"),
             (b"flag error: private", "FLAG_VALIDATION"),
-            (b"run error: filesystem scan error: private", "FILESYSTEM_SCAN"),
+            (b"run error: fs scan error: private", "FILESYSTEM_SCAN"),
+            (b"run error: filesystem scan error: private", "UNCLASSIFIED_FATAL"),
             (b"run error: report error: private", "REPORT_WRITE"),
             (b"private unknown failure", "UNCLASSIFIED_FATAL"),
         ):
@@ -195,6 +197,99 @@ class InspectionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 preflight_databases("scanner")
             self.assertEqual(runner.call_count, 1)
+
+
+    def test_source_preflight_uses_full_scanner_and_stops_on_failure(self):
+        with patch("deploy.inspect_candidate.context") as identity, \
+                patch("deploy.inspect_candidate.preflight_databases") as databases, \
+                patch("deploy.inspect_candidate.scan_source") as source:
+            calls = Mock()
+            calls.attach_mock(identity, "identity")
+            calls.attach_mock(databases, "databases")
+            calls.attach_mock(source, "source")
+            source.return_value = {"status": "clear"}
+            self.assertEqual(source_preflight("scanner", "tracked"), 0)
+            self.assertEqual([call[0] for call in calls.mock_calls], ["identity", "databases", "source"])
+            source.return_value = {"status": "findings"}
+            self.assertEqual(source_preflight("scanner", "tracked"), 1)
+            source.side_effect = ValueError("invalid fixture")
+            with self.assertRaises(ValueError):
+                source_preflight("scanner", "tracked")
+            source.reset_mock()
+            databases.side_effect = ValueError("failed DB fixture")
+            with self.assertRaises(ValueError):
+                source_preflight("scanner", "tracked")
+            source.assert_not_called()
+            databases.reset_mock()
+            identity.side_effect = ValueError("wrong source fixture")
+            with self.assertRaises(ValueError):
+                source_preflight("scanner", "tracked")
+            databases.assert_not_called()
+
+    def test_source_scan_uses_fresh_private_report(self):
+        with patch("deploy.inspect_candidate.tempfile.TemporaryDirectory") as directory, \
+                patch("deploy.inspect_candidate.scan", return_value={"status": "clear"}) as scanner:
+            directory.return_value.__enter__.return_value = "private-fixture"
+            self.assertEqual(scan_source("scanner", "tracked"), {"status": "clear"})
+            scanner.assert_called_once_with("scanner", "fs", str(Path("tracked").resolve()),
+                                            Path("private-fixture") / "source.json", stage="tracked-source")
+            directory.return_value.__exit__.assert_called_once()
+
+    def test_final_scan_does_not_reuse_passing_preflight(self):
+        clear = {"status": "clear"}
+        findings = {"status": "findings"}
+        output = mock_open()
+        with patch("deploy.inspect_candidate.context", return_value=(SHA, "v1.1.0", "1", "1")), \
+                patch("deploy.inspect_candidate.preflight_databases") as databases, \
+                patch("deploy.inspect_candidate.scan_source", side_effect=[clear, findings]) as source, \
+                patch("deploy.inspect_candidate.command") as command, \
+                patch("deploy.inspect_candidate.inspect_image", return_value=IMAGE) as inspect, \
+                patch("deploy.inspect_candidate.scan", return_value=clear) as images, \
+                patch("deploy.inspect_candidate.tempfile.TemporaryDirectory") as directory, \
+                patch("deploy.inspect_candidate.Path.read_text", return_value="x-postgres: &postgres postgres@" + DIGEST), \
+                patch("deploy.inspect_candidate.Path.open", output):
+            directory.return_value.__enter__.return_value = "private-fixture"
+            self.assertEqual(source_preflight("scanner", "tracked"), 0)
+            output.assert_not_called()
+            command.assert_not_called()
+            self.assertEqual(main("scanner", "tracked", "inspection.json"), 1)
+            self.assertEqual(source.call_count, 2)
+            self.assertEqual(databases.call_count, 2)
+            self.assertEqual([c.kwargs["stage"] for c in images.call_args_list], ["api", "web", "worker", "agent", "db"])
+            self.assertEqual(inspect.call_count, 15)
+            output.assert_called_once_with("x", encoding="utf-8")
+            receipt = json.loads("".join(c.args[0] for c in output().write.call_args_list))
+            self.assertEqual(receipt["scans"]["tracked-source"], findings)
+            self.assertFalse(receipt["promotionAllowed"])
+
+    def test_workflow_preflight_precedes_build_and_final_receipt(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/candidate-inspection.yml").read_text(encoding="utf-8")
+        ordered = [
+            'python3 deploy/check_version.py "$INTENDED_VERSION"',
+            'git archive "$EXPECTED_SOURCE" | tar -x -C "$temp/tracked"',
+            'sha256sum --check',
+            'python3 deploy/inspect_candidate.py --source-preflight "$temp/trivy" "$temp/tracked"',
+            'for component in api web worker agent; do',
+            'python3 deploy/inspect_candidate.py "$temp/trivy" "$temp/tracked" "$temp/inspection.json"',
+            'path: ${{ runner.temp }}/tillweave-inspection-final/inspection.json',
+        ]
+        positions = [workflow.index(step) for step in ordered]
+        self.assertEqual(positions, sorted(set(positions)))
+        self.assertNotIn("continue-on-error:", workflow)
+        pre = workflow[workflow.index('temp="$RUNNER_TEMP/tillweave-inspection"'):positions[4]]
+        final = workflow[workflow.index('temp="$RUNNER_TEMP/tillweave-inspection-final"'):positions[-1]]
+        archive = 'git archive "$EXPECTED_SOURCE" | tar -x -C "$temp/tracked"'
+        digest = 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6'
+        for phase in (pre, final):
+            self.assertIn(archive, phase)
+            self.assertIn(digest, phase)
+            self.assertIn('mkdir "$temp" "$temp/tracked"', phase)
+            self.assertLess(phase.index(archive), phase.index('sha256sum --check'))
+            self.assertLess(phase.index('sha256sum --check'), phase.index('tar -xzf'))
+        self.assertIn('archive="$RUNNER_TEMP/tillweave-inspection/trivy.tar.gz"', workflow)
+        self.assertIn('tar -xzf "$archive" -C "$temp" trivy', final)
+        self.assertEqual(workflow.count("git archive "), 2)
+        self.assertEqual(workflow.count("curl --fail"), 1)
 
 
 if __name__ == "__main__":
