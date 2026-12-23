@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import Organization from './Organization.vue'
-import AuditLog from './AuditLog.vue'
-import Overview from './Overview.vue'
-import Recompute from './Recompute.vue'
-import DeclineRules from './DeclineRules.vue'
-import Imports from './Imports.vue'
-import WindowSelections from './WindowSelections.vue'
+import Organization from './features/organization/Organization.vue'
+import AuditLog from './features/organization/AuditLog.vue'
+import Overview from './features/reporting/Overview.vue'
+import Recompute from './features/ingestion/Recompute.vue'
+import DeclineRules from './features/ingestion/DeclineRules.vue'
+import Imports from './features/ingestion/Imports.vue'
+import WindowSelections from './features/ingestion/WindowSelections.vue'
 import { post, request, RequestError, type Account, type Company, type Scope } from './api'
 
 const account = ref<Account>()

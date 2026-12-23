@@ -97,13 +97,13 @@ if [ "$mode" = web ]; then
         unset TW_AGENT_TOKEN TW_AGENT_URL
         if [ "$requested" = agent-scenarios ]; then
             publish_demo review --inquiry
-            python -u ../agent/scenarios.py
+            python -u ../agent/evaluation/scenarios.py
             exit 0
         fi
-        python -u ../agent/acceptance.py partial
+        python -u ../agent/evaluation/acceptance.py partial
         publish_demo complete --inquiry
-        python -u ../agent/acceptance.py complete
-        TW_TEST_DB=$db python -u ../agent/transitions.py
+        python -u ../agent/evaluation/acceptance.py complete
+        TW_TEST_DB=$db python -u ../agent/evaluation/transitions.py
         exit 0
     fi
     consumer=$(docker run --rm -d --network "container:$db" \
