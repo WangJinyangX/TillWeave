@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "scope": "Source provenance metadata for the Linux amd64 CPython 3.13 musllinux wheel only; not a complete redistribution package or validation of a newly built candidate.",
+  "package": {
+    "name": "psycopg-binary",
+    "version": "3.3.10",
+    "license": "LGPL-3.0-only",
+    "wheel": "psycopg_binary-3.3.10-cp313-cp313-musllinux_1_2_x86_64.whl",
+    "sha256": "8f54014cf8ceab5235109abd90d88e142b3d1b2e4db2ac60de2308332aa4570f",
+    "upstreamRelease": "https://pypi.org/project/psycopg-binary/3.3.10/",
+    "sourceCommit": "e81d4474ef809f272d29ddc6b7cfabefc41091f2",
+    "sourceLicense": "https://github.com/psycopg/psycopg/blob/e81d4474ef809f272d29ddc6b7cfabefc41091f2/LICENSE.txt",
+    "officialBuildRun": 47936788261,
+    "officialBuildJob": 147279907370,
+    "officialBuildUrl": "https://github.com/psycopg/psycopg/actions/runs/47936788261/job/147279907370"
+  },
+  "buildImage": "quay.io/pypa/musllinux_1_2_x86_64@sha256:f130bd3e3aebb39abcdec28a89f987f0d31b52d74bac5852318303698e9a5033",
+  "libpq": {
+    "version": "18.7",
+    "sourceTag": "REL_18_7",
+    "sourceCommit": "f5c41f6681c910b3f69951bf6fb97c6d74605d25",
+    "sourceUrl": "https://github.com/postgres/postgres/archive/REL_18_7.tar.gz",
+    "license": "PostgreSQL",
+    "licenseUrl": "https://github.com/postgres/postgres/blob/f5c41f6681c910b3f69951bf6fb97c6d74605d25/COPYRIGHT",
+    "cacheKey": "libpq-musllinux-x86_64-18.7-3.5.10",
+    "buildRun": 47421027140,
+    "buildJob": 145349276382,
+    "buildUrl": "https://github.com/psycopg/psycopg/actions/runs/47421027140/job/145349276382",
+    "buildCommit": "38c0ed81765cacf27d683c2737b1b30abc18994e",
+    "configureOpenSSL": "3.5.10"
+  },
+  "bundledOwnerVersions": {
+    "libcom_err": "1.47.2-r2",
+    "libcrypto3": "3.5.7-r0",
+    "libssl3": "3.5.7-r0",
+    "krb5-libs": "1.21.3-r0",
+    "keyutils-libs": "1.6.3-r4",
+    "libldap": "2.6.8-r0",
+    "libsasl": "2.1.28-r8"
+  },
+  "recipeBranchEvidence": "Alpine v3.22 package index and historical 3.22-stable OpenSSL recipe",
+  "recipes": [
+    {
+      "origin": "e2fsprogs",
+      "version": "1.47.2-r2",
+      "license": "GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT",
+      "recipeCommit": "13f83cd1a99fa6ea58c6f8c3538971f2fb9ac634",
+      "recipeUrl": "https://raw.githubusercontent.com/alpinelinux/aports/13f83cd1a99fa6ea58c6f8c3538971f2fb9ac634/main/e2fsprogs/APKBUILD",
+      "materials": [
+        {
+          "name": "e2fsprogs-1.47.2.tar.gz",
+          "sha512": "1dc86535b72a4ab60e17a547efe5e137054eff6cad9f6cf9cc9485694ec6166687a9d5f50fb47a10e776a70c7690ade5445c0339731f83066abf33c01f70d9c7",
+          "url": "https://github.com/tytso/e2fsprogs/archive/v1.47.2.tar.gz",
+          "verification": "recipe-sha512-declared-not-downloaded"
+        }
+      ]
+    },
+    {
+      "origin": "openssl",
+      "version": "3.5.7-r0",
+      "license": "Apache-2.0",
+      "recipeCommit": "58adc2ae4608e2bab287a0d9ef60a9a8dc17fbf5",
+      "recipeUrl": "https://raw.githubusercontent.com/alpinelinux/aports/58adc2ae4608e2bab287a0d9ef60a9a8dc17fbf5/main/openssl/APKBUILD",
+      "materials": [
+        {
+          "name": "openssl-3.5.7.tar.gz",
+          "sha512": "de5351d2d532e1a3908a738f7d8aae448d32bc60bdb24808c556a24bc37a3f53daedf12b5d432eeb8c235e16939d842f908332ede8a447ca103ad1c493c820d7",
+          "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.7/openssl-3.5.7.tar.gz",
+          "verification": "recipe-sha512-declared-not-downloaded"
+        },
+        {
+          "name": "auxv.patch",
+          "sha512": "b2541075148fd5af4552d34158deb1a325f5adced90626dc03fd126f47323cde949b15b2657523c34b26530b322312a43bd42ada7295b4f2dd1d3b5d11892c62",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/58adc2ae4608e2bab287a0d9ef60a9a8dc17fbf5/main/openssl/auxv.patch",
+          "verification": "official-small-material-sha512-verified"
+        }
+      ]
+    },
+    {
+      "origin": "krb5",
+      "version": "1.21.3-r0",
+      "license": "MIT",
+      "recipeCommit": "4c87a3702ac5bc277f8b438835645c78090c2f3a",
+      "recipeUrl": "https://raw.githubusercontent.com/alpinelinux/aports/4c87a3702ac5bc277f8b438835645c78090c2f3a/main/krb5/APKBUILD",
+      "materials": [
+        {
+          "name": "krb5-1.21.3.tar.gz",
+          "sha512": "87bc06607f4d95ff604169cea22180703a42d667af05f66f1569b8bd592670c42820b335e5c279e8b4f066d1e7da20f1948a1e4def7c5d295c170cbfc7f49c71",
+          "url": "https://web.mit.edu/kerberos/dist/krb5/1.21/krb5-1.21.3.tar.gz",
+          "verification": "recipe-sha512-declared-not-downloaded"
+        },
+        {
+          "name": "krb5kadmind.initd",
+          "sha512": "43b9885b7eb8d0d60920def688de482f2b1701288f9acb1bb21dc76b2395428ff304961959eb04ba5eafd0412bae35668d6d2c8223424b9337bc051eadf51682",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/4c87a3702ac5bc277f8b438835645c78090c2f3a/main/krb5/krb5kadmind.initd",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "krb5kdc.initd",
+          "sha512": "ede15f15bbbc9d0227235067abe15245bb9713aea260d397379c63275ce74aea0db6c91c15d599e40c6e89612d76f3a0f8fdd21cbafa3f30d426d4310d3e2cec",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/4c87a3702ac5bc277f8b438835645c78090c2f3a/main/krb5/krb5kdc.initd",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "krb5kpropd.initd",
+          "sha512": "45be0d421efd41e9dd056125a750c90856586e990317456b68170d733b03cba9ecd18ab87603b20e49575e7839fb4a6d628255533f2631f9e8ddb7f3cc493a90",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/4c87a3702ac5bc277f8b438835645c78090c2f3a/main/krb5/krb5kpropd.initd",
+          "verification": "official-small-material-sha512-verified"
+        }
+      ]
+    },
+    {
+      "origin": "keyutils",
+      "version": "1.6.3-r4",
+      "license": "GPL-2.0-or-later AND LGPL-2.0-or-later",
+      "recipeCommit": "8bac74716d06c84627ab02d101fd9d2bafd0a34c",
+      "recipeUrl": "https://raw.githubusercontent.com/alpinelinux/aports/8bac74716d06c84627ab02d101fd9d2bafd0a34c/main/keyutils/APKBUILD",
+      "materials": [
+        {
+          "name": "keyutils-1.6.3.tar.gz",
+          "sha512": "f65965b8566037078b8eeffa66c6fdbe121c8c2bea7fa5bce04cf7ba5ccc50d5b48e51f4a67ca91e4d5d9a12469e7e3eb3036c920ab25e3feba6e93b4c149cf9",
+          "url": "https://git.kernel.org/pub/scm/linux/kernel/git/dhowells/keyutils.git/snapshot/keyutils-1.6.3.tar.gz",
+          "verification": "recipe-sha512-declared-not-downloaded"
+        },
+        {
+          "name": "symlink.patch",
+          "sha512": "8f8b87fdda0bb0e0cd416cc3449b1475f0ef62fc1249cfd49c263ef8e4c6d688ac90c429f76d0224b7d002eb0ef4d860464add217d11191aea08fb87db66c95d",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/8bac74716d06c84627ab02d101fd9d2bafd0a34c/main/keyutils/symlink.patch",
+          "verification": "official-small-material-sha512-verified"
+        }
+      ]
+    },
+    {
+      "origin": "openldap",
+      "version": "2.6.8-r0",
+      "license": "OLDAP-2.8",
+      "recipeCommit": "589dff3eb85bad239ee31625443e785cb88d03d9",
+      "recipeUrl": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/APKBUILD",
+      "materials": [
+        {
+          "name": "openldap-2.6.8.tgz",
+          "sha512": "c86bda8a0af2645e586d56a1494a5bd486ec5dd55c47859dbabcc2bb6ddc0a8307e23c6b58228d49ee3c8bc5e4d6ead305863442efdcee3dc2ab9953097b5a77",
+          "url": "https://www.openldap.org/software/download/OpenLDAP/openldap-release/openldap-2.6.8.tgz",
+          "verification": "recipe-sha512-declared-not-downloaded"
+        },
+        {
+          "name": "0001-Fix-build-issue-in-clients-tools-common.c.patch",
+          "sha512": "8fa57c43c2d51cd2d1d297b4dd4edd9a15b549b6d5beb8038f66f65cb1d7c93b8fda326c33b4f9356ea99e63703c553662deefc87222f23a1e5517fbf2fabdeb",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0001-Fix-build-issue-in-clients-tools-common.c.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "0002-Add-UNIX_LINK_LIBS-to-slapi-Makefile.patch",
+          "sha512": "a47f909a2ddc1efa12c369243ba59c5b312bebf67f5106d92b575ce9cb694540a9053a1cf6e9811c1ba1da8a9ea36062c357ff7e94d4bf8b4c2457fc4fdaaaec",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0002-Add-UNIX_LINK_LIBS-to-slapi-Makefile.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "0003-Add-mqtt-overlay.patch",
+          "sha512": "81a9b769bc5b6b599c17381a9f6515f2c479d82f4d728627c83a746403fc3401529dc47146390a4b66a3a4e074cd09c850d3fabe1a097d92066ce16c4443a0fb",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0003-Add-mqtt-overlay.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "0004-Fix-manpages.patch",
+          "sha512": "0552438d010a3cf225aa90b8c7744a8dbf853885f34a42f6dfc92e08a8b5b86c0082b1548498c6bc55522ca4ac8e3699cfba63be2279d9dcbbffa2690901f632",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0004-Fix-manpages.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "0005-Correct-command-line-syntax-in-lloadd-tests.patch",
+          "sha512": "f88de2f92a31f1b906e850daa1b518fc90822e668c9ca99c33934304d260237a1406cb845c2f4985bcc1c1c49355784287cb8e27f724ab6833a8e90912decf73",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0005-Correct-command-line-syntax-in-lloadd-tests.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "0007-Use-correct-extension-for-slapd-modules.patch",
+          "sha512": "30af37e70a53a55c56bb0e74eee770a00abe83d4b0a787845363ccff564b49b8ba20c907bb976442b4dc2278db7b0a039a11c85dd40a547af6de9a7f1591328f",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0007-Use-correct-extension-for-slapd-modules.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "0008-Remove-pidfile-and-argsfile.patch",
+          "sha512": "eaadec2a58a7f117c67b10673e26fe8c38e40ae4c1ae5fda9004c9bbebca81b6cd51cc482f28d94dacd8154ed800fd1e90f48807970f54652bfc021f8039806e",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0008-Remove-pidfile-and-argsfile.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "0009-Include-more-schemas-in-default-config.patch",
+          "sha512": "1c2a18280ea06f8095f013c110f8b1b0779c3dc89aa19158cdedbe3a7e1019e7ea5a503cba4d3e3ae824423ded22b2ef334665d2281969ac3b0efb96de34e37e",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/0009-Include-more-schemas-in-default-config.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "lloadd.conf",
+          "sha512": "c47a415a2a9cd98bb448820b981f40df82b4825e0ebcc8a5fb3c604d15e8f57ea1578afca6b3aa90351fd13e7ddba7dc7452bdb669df4a402f02990ca154e34e",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/lloadd.conf",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "slapd.initd",
+          "sha512": "d8bd06f56a816851015488cccb352657df09f1aed9990fc2870208ffb1c5c499ac1d7592c42e8fa6e4a26a6bb2535f57e91d3a2aecfb38cf15d86de20e0e69a7",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/slapd.initd",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "slapd.confd",
+          "sha512": "5898139481b3317b257ce1bfab401dd4e111a8f7ebb02262a8dcb165c6416fba1e5bb070cdf618918f018d2ad942d9514ce6a9b2ab1c57ac30ec75fb53b04af1",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/slapd.confd",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "lloadd.initd",
+          "sha512": "60667ed6fe2a4fa590f3b3ab6b33e338d6f78334ed234941a8912cf6fe646d1a70b2480586faa18c33c9e130cb53347c9681900ebaa66c900ed76d93a7876d40",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/lloadd.initd",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "lloadd.confd",
+          "sha512": "de18b02336ebfff79b681ae4781ed0fa29903162ab9fb64328750f0ae8f6c2533dac69d5430efb56f10734642a3f4cd81c50bdb2920b6f70ad89c87acabecbe2",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/589dff3eb85bad239ee31625443e785cb88d03d9/main/openldap/lloadd.confd",
+          "verification": "official-small-material-sha512-verified"
+        }
+      ]
+    },
+    {
+      "origin": "cyrus-sasl",
+      "version": "2.1.28-r8",
+      "license": "BSD-3-Clause-Attribution AND BSD-4-Clause",
+      "recipeCommit": "0ba5902c3e39ed5dab7e5afc9a41ad3e2ff88f15",
+      "recipeUrl": "https://raw.githubusercontent.com/alpinelinux/aports/0ba5902c3e39ed5dab7e5afc9a41ad3e2ff88f15/main/cyrus-sasl/APKBUILD",
+      "materials": [
+        {
+          "name": "cyrus-sasl-2.1.28.tar.gz",
+          "sha512": "db15af9079758a9f385457a79390c8a7cd7ea666573dace8bf4fb01bb4b49037538d67285727d6a70ad799d2e2318f265c9372e2427de9371d626a1959dd6f78",
+          "url": "https://github.com/cyrusimap/cyrus-sasl/releases/download/cyrus-sasl-2.1.28/cyrus-sasl-2.1.28.tar.gz",
+          "verification": "recipe-sha512-declared-not-downloaded"
+        },
+        {
+          "name": "sasl2-m4.patch",
+          "sha512": "14cf2353c820c754563b055d626ca538d922353ae285873d73678aa9c57bd6995ccaf9f7a76fe9405fd09c98cc24368bf95d86879a1d60a312ce0e3c499df84f",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/0ba5902c3e39ed5dab7e5afc9a41ad3e2ff88f15/main/cyrus-sasl/sasl2-m4.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "time-h-gcc14.patch",
+          "sha512": "b2203975d0bd2f1eab3bdf8249dd62e0fc6912a77e4c0b7fd115a5dbdc009f6b671c657deff5ea9855d4b969b853ec3c11f0892db9aa753f8a11a9e16208abf6",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/0ba5902c3e39ed5dab7e5afc9a41ad3e2ff88f15/main/cyrus-sasl/time-h-gcc14.patch",
+          "verification": "official-small-material-sha512-verified"
+        },
+        {
+          "name": "saslauthd.initd",
+          "sha512": "f76bfb61567172428cdbc1ed900d5e0b6e66afc38118db6ba0e2fd8ba01956ad896e56463b2249bdc46d8725384f1b975a2af3601c0735327d3f8bc26ce1ed75",
+          "url": "https://raw.githubusercontent.com/alpinelinux/aports/0ba5902c3e39ed5dab7e5afc9a41ad3e2ff88f15/main/cyrus-sasl/saslauthd.initd",
+          "verification": "official-small-material-sha512-verified"
+        }
+      ]
+    }
+  ]
+}
