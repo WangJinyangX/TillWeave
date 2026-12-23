@@ -10,7 +10,7 @@ COMPONENTS = {"api", "worker", "web", "agent", "db"}
 SERVICES = {name: name for name in COMPONENTS} | {"migrate": "db"}
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 CONTAINER_ID = re.compile(r"[0-9a-f]{12,64}")
-PROJECT = re.compile(r"tillweave-app-test-[0-9a-f]{12}")
+PROJECT = re.compile(r"tillweave-(?:(?:app-test|load)-[0-9a-f]{12}|recovery-[0-9a-f]{12}(?:-copy)?)")
 IMAGE_FIELDS = {"image", "build", "pull_policy"}
 
 
@@ -77,13 +77,15 @@ def review_project_absence(project, inspect=docker):
             raise ValueError("Existing resource name collides with the synthetic project")
 
 
-def render_configs(project, overlays, include_agent, inspect=docker):
+def render_configs(project, overlays, include_agent, inspect=docker, fixture=False):
     isolated_project(project)
     if len(overlays) != (2 if include_agent else 1):
         raise ValueError("Expected explicit candidate image overlay files")
     args = ["compose", "-p", project, "-f", "compose.yaml"]
     if include_agent:
-        args += ["-f", "deploy/compose/agent.yaml", "-f", "db/test/app.yml"]
+        args += ["-f", "deploy/compose/agent.yaml"]
+    if include_agent or fixture:
+        args += ["-f", "db/test/app.yml"]
     baseline = json.loads(inspect(*args, "config", "--format", "json"))
     for overlay in overlays:
         args += ["-f", overlay]
@@ -98,19 +100,31 @@ def review_local_images(images, expected, inspect=docker):
             raise ValueError("Local candidate image identity differs from manifest")
 
 
-def review_containers(images, entries, inspect=docker):
-    containers = {}
+def review_containers(images, entries, inspect=docker, mode="containers"):
+    # Named modes fix container multiplicities rather than letting callers relax checks.
+    expected = SERVICES if mode == "containers" else expected_services(False)
+    if mode == "recovery-db":
+        counts = {"db": 1}
+    elif mode in ("containers", "load-containers"):
+        counts = {service: 2 if mode == "load-containers" and service == "worker" else 1
+                  for service in expected}
+    else:
+        raise ValueError("Unknown container identity mode")
+    containers = {service: [] for service in counts}
+    seen = set()
     for entry in entries:
         service, sep, container = entry.partition("=")
-        if not sep or service in containers or not CONTAINER_ID.fullmatch(container):
-            raise ValueError("Expected one container ID for each candidate service")
-        containers[service] = container
-    if set(containers) != set(SERVICES) or len(set(containers.values())) != len(SERVICES):
-        raise ValueError("Missing, repeated or unexpected candidate container")
-    review_local_images(images, SERVICES, inspect)
-    for service, component in SERVICES.items():
-        if inspect("inspect", "--format", "{{.Image}}", containers[service]) != images[component]["id"]:
-            raise ValueError("Actual candidate container image differs from manifest")
+        if not sep or service not in containers or not CONTAINER_ID.fullmatch(container) or container in seen:
+            raise ValueError("Repeated or unexpected candidate container identity")
+        containers[service].append(container)
+        seen.add(container)
+    if any(len(containers[service]) != count for service, count in counts.items()):
+        raise ValueError("Candidate container multiplicity differs from required services")
+    review_local_images(images, expected, inspect)
+    for service, ids in containers.items():
+        for container in ids:
+            if inspect("inspect", "--format", "{{.Image}}", container) != images[expected[service]]["id"]:
+                raise ValueError("Actual candidate container image differs from manifest")
 
 
 def main():
@@ -119,16 +133,16 @@ def main():
         print("Verified synthetic project has no existing resources")
         return
     if len(sys.argv) < 3:
-        raise ValueError("Usage: check_candidate.py preflight project | manifest config|config-base project overlay... | manifest containers service=id...")
+        raise ValueError("Usage: check_candidate.py preflight project | manifest config|config-base|config-fixture project overlay... | manifest containers|load-containers|recovery-db service=id...")
     images = read_manifest(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
     mode = sys.argv[2]
-    if mode in ("config", "config-base") and len(sys.argv) >= 5:
+    if mode in ("config", "config-base", "config-fixture") and len(sys.argv) >= 5:
         include_agent = mode == "config"
-        baseline, candidate = render_configs(sys.argv[3], sys.argv[4:], include_agent)
+        baseline, candidate = render_configs(sys.argv[3], sys.argv[4:], include_agent, fixture=mode == "config-fixture")
         expected = review_config(candidate, images, baseline, include_agent=include_agent)
         review_local_images(images, expected)
-    elif mode == "containers":
-        review_containers(images, sys.argv[3:])
+    elif mode in ("containers", "load-containers", "recovery-db"):
+        review_containers(images, sys.argv[3:], mode=mode)
     else:
         raise ValueError("Unknown candidate identity validation mode")
     print(f"Verified candidate {mode} identity")

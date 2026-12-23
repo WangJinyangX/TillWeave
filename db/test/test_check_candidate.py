@@ -91,6 +91,41 @@ class CandidateIdentityTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             review_containers(self.images, entries, mismatch)
 
+    def test_load_requires_exactly_two_distinct_workers_and_one_of_each_other_service(self):
+        entries = [f"{service}={container}" for service, container in self.containers.items() if service != "agent"]
+        second_worker = "a" * 64
+        def inspect(*args):
+            return self.images["worker"]["id"] if args[-1] == second_worker else self.inspect(*args)
+        review_containers(self.images, entries + [f"worker={second_worker}"], inspect, mode="load-containers")
+        for invalid in (entries, entries + [f"worker={self.containers['worker']}"],
+                        entries + [f"worker={second_worker}", f"web={'b' * 64}"],
+                        entries + [f"worker={second_worker}", f"agent={self.containers['agent']}"]):
+            with self.assertRaises(ValueError):
+                review_containers(self.images, invalid, inspect, mode="load-containers")
+        def mismatching_worker(*args):
+            return self.images["web"]["id"] if args[-1] == second_worker else self.inspect(*args)
+        with self.assertRaises(ValueError):
+            review_containers(self.images, entries + [f"worker={second_worker}"], mismatching_worker, mode="load-containers")
+
+    def test_recovery_verifies_only_actual_db_but_requires_all_base_local_images(self):
+        entry = f"db={self.containers['db']}"
+        review_containers(self.images, [entry], self.inspect, mode="recovery-db")
+        for invalid in ([], [entry, entry], [entry, f"migrate={self.containers['migrate']}"]):
+            with self.assertRaises(ValueError):
+                review_containers(self.images, invalid, self.inspect, mode="recovery-db")
+        def mismatching_worker(*args):
+            return self.images["web"]["id"] if args[-1] == self.images["worker"]["ref"] else self.inspect(*args)
+        with self.assertRaises(ValueError):
+            review_containers(self.images, [entry], mismatching_worker, mode="recovery-db")
+
+    def test_only_random_test_project_forms_are_accepted(self):
+        for project in ("tillweave-load-001122abcdef", "tillweave-recovery-001122abcdef",
+                        "tillweave-recovery-001122abcdef-copy"):
+            review_project_absence(project, lambda *_: "")
+        for project in ("tillweave-dev", "tillweave-load-001122abcdef-copy", "tillweave-recovery-001122abcdef-copy-extra"):
+            with self.assertRaises(ValueError):
+                review_project_absence(project, lambda *_: "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,11 +10,37 @@ TW_DB_WORKER=$(openssl rand -hex 32)
 TW_DEMO_PASSWORD=$(openssl rand -hex 24)
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_DEMO_PASSWORD TW_WEB_PORT=0 COMPOSE_PROJECT_NAME=$project
 compose() {
+    if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+        if [ "${1:-}" = run ]; then
+            shift
+            set -- run --pull never "$@"
+        fi
+        set -- -f "${TW_IMAGE_FILE:?Set the candidate image overlay}" "$@"
+    fi
     docker compose -f compose.yaml -f db/test/app.yml "$@"
 }
+verify_candidate_load() {
+    set --
+    for service in db migrate api worker web; do
+        ids=$(compose ps -aq "$service")
+        for id in $ids; do
+            set -- "$@" "$service=$id"
+        done
+    done
+    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" load-containers "$@"
+}
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-fixture "$project" "${TW_IMAGE_FILE:?Set the candidate image overlay}"
+fi
+python db/test/check_candidate.py preflight "$project"
 trap 'compose down' EXIT
 docker info --format 'Docker {{.ServerVersion}} CPU {{.NCPU}} RAM {{.MemTotal}}'
-compose up -d --build --wait --scale worker=2
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    compose up -d --no-build --pull never --wait --scale worker=2
+    verify_candidate_load
+else
+    compose up -d --build --wait --scale worker=2
+fi
 sh demo/install.sh
 compose exec -T db psql -Xq -v ON_ERROR_STOP=1 -U postgres -d tillweave <<'SQL'
 BEGIN;
@@ -55,3 +81,6 @@ TW_API_ORIGIN="http://$(compose port web 8080)"
 TW_TEST_DB=$(compose ps -q db)
 export TW_API_ORIGIN TW_TEST_DB
 python -u db/test/load_client.py
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    verify_candidate_load
+fi
