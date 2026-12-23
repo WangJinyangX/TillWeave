@@ -11,11 +11,35 @@ TW_AGENT_TOKEN=$(openssl rand -hex 32)
 TW_MODEL_KEY_FILE=./LICENSE
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_AGENT_TOKEN TW_MODEL_KEY_FILE TW_WEB_PORT=0
 compose() {
+    if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+        set -- -f "${TW_IMAGE_FILE:?Set the candidate image overlay}" \
+            -f "${TW_AGENT_IMAGE_FILE:?Set the candidate Agent image overlay}" "$@"
+    fi
     docker compose -p "$project" -f compose.yaml -f deploy/compose/agent.yaml -f db/test/app.yml "$@"
 }
-trap 'compose down' EXIT
+verify_candidate_containers() {
+    set --
+    for service in db migrate api worker web agent; do
+        id=$(compose ps -aq "$service")
+        test -n "$id"
+        set -- "$@" "$service=$id"
+    done
+    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" containers "$@"
+}
+# Never install a cleanup trap until every project/overlay preflight succeeds.
 compose config -q
-compose up --build -d --wait --wait-timeout 180
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config "$project" \
+        "$TW_IMAGE_FILE" "$TW_AGENT_IMAGE_FILE"
+fi
+python db/test/check_candidate.py preflight "$project"
+trap 'compose down' EXIT
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    compose up --no-build --pull never -d --wait --wait-timeout 180
+    verify_candidate_containers
+else
+    compose up --build -d --wait --wait-timeout 180
+fi
 url=http://$(compose port web 8080)
 curl -fsS "$url/" | grep -q TillWeave
 curl -fsS "$url/licenses.txt" | grep -q '@vue/runtime-dom'
@@ -66,4 +90,7 @@ assert report["difference"] == "-700.00" and report["comparable"] == 1
 assert report["rows"][1]["current"]["received"] == 1
 print("Verified idempotent demo login, scoped amounts and incomplete batch")
 PY
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    verify_candidate_containers
+fi
 echo 'Verified isolated full stack and independent model service'

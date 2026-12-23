@@ -13,6 +13,11 @@ compose() {
     fi
     docker compose -f compose.yaml "$@"
 }
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    : "${TW_IMAGE_FILE:?Set the candidate image overlay}"
+    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-base \
+        "$COMPOSE_PROJECT_NAME" "$TW_IMAGE_FILE"
+fi
 # Serialize initialization against real account creation. The marker exists only on demo volumes.
 {
     cat <<'SQL'
@@ -66,9 +71,17 @@ if [ "$(compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d tillweav
     echo "Demo already installed"
     exit 0
 fi
-compose run --rm -T --no-deps --entrypoint sh \
+set --
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    set -- --pull never
+fi
+compose run --rm -T --no-deps "$@" --entrypoint sh \
     -v ./demo/generate.py:/app/demo/generate.py:ro \
     -v ./demo/prepare.py:/app/demo/prepare.py:ro worker \
     -ec 'PGPASSWORD=$(cat /run/secrets/db_worker); export PGPASSWORD; exec python -m demo.prepare partial'
 compose exec -T db psql -Xq -v ON_ERROR_STOP=1 -U postgres -d tillweave -c 'update tw.demo_seeded set complete=true'
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-base \
+        "$COMPOSE_PROJECT_NAME" "$TW_IMAGE_FILE"
+fi
 echo "Demo installed"
