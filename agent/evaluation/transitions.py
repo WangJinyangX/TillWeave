@@ -7,12 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from acceptance import FIRST, SECOND, Session, verify, wait_for_api
+from candidate_guard import candidate_deadline, remaining, require_ephemeral_database
 
 
 def sql(statement):
+    deadline = candidate_deadline()
+    options = {"timeout": remaining(deadline)} if deadline is not None else {}
     result = subprocess.run(["docker", "exec", os.environ["TW_TEST_DB"], "psql", "-XAtq",
                              "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", statement],
-                            check=True, capture_output=True, text=True)
+                            check=True, capture_output=True, text=True, **options)
     return result.stdout.strip()
 
 
@@ -20,17 +23,22 @@ def wait_running(identifier):
     for _ in range(30):
         if sql(f"select 1 from tw.inquiry_run where inquiry_id='{identifier}' and result is null") == "1":
             return
-        time.sleep(.1)
+        deadline = candidate_deadline()
+        time.sleep(.1 if deadline is None else min(.1, remaining(deadline)))
     raise AssertionError("No active investigation")
 
 
 def main():
     if not __debug__ or os.environ.get("TW_AGENT_ACCEPTANCE") != "synthetic":
         raise SystemExit("Requires isolated synthetic fixtures and assertions")
-    mounts = subprocess.check_output(["docker", "inspect", "--format", "{{json .HostConfig.Tmpfs}}",
-                                      os.environ["TW_TEST_DB"]], text=True)
-    if "/var/lib/postgresql" not in (json.loads(mounts) or {}):
-        raise SystemExit("Expected an ephemeral test database")
+    if os.environ.get("TW_CANDIDATE_TRIAL_PROJECT"):
+        require_ephemeral_database(os.environ["TW_TEST_DB"], os.environ["TW_CANDIDATE_TRIAL_PROJECT"],
+                                   deadline=candidate_deadline())
+    else:
+        mounts = subprocess.check_output(["docker", "inspect", "--format", "{{json .HostConfig.Tmpfs}}",
+                                          os.environ["TW_TEST_DB"]], text=True)
+        if "/var/lib/postgresql" not in (json.loads(mounts) or {}):
+            raise SystemExit("Expected an ephemeral test database")
     wait_for_api()
     manager, viewer = Session("captain"), Session("viewer")
     assert sql(f"select count(*) from tw.tenant where tenant_id in ('{FIRST}','{SECOND}')") == "2"

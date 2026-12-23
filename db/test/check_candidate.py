@@ -1,10 +1,13 @@
 """Fail-closed identity checks for the optional isolated candidate stack."""
 import copy
 import json
+import math
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 COMPONENTS = {"api", "worker", "web", "agent", "db"}
 SERVICES = {name: name for name in COMPONENTS} | {"migrate": "db"}
@@ -55,7 +58,14 @@ def review_config(config, images, source_config, include_agent=True):
 
 
 def docker(*args):
-    return subprocess.run(["docker", *args], check=True, capture_output=True, text=True).stdout.strip()
+    options = {}
+    if os.environ.get("TW_CANDIDATE_TRIAL_PROJECT"):
+        deadline = float(os.environ["TW_CANDIDATE_TRIAL_DEADLINE"])
+        seconds = deadline - time.monotonic()
+        if not math.isfinite(seconds) or seconds <= 0:
+            raise TimeoutError("Synthetic model trial deadline reached")
+        options["timeout"] = seconds
+    return subprocess.run(["docker", *args], check=True, capture_output=True, text=True, **options).stdout.strip()
 
 
 def isolated_project(project):

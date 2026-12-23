@@ -6,6 +6,8 @@ import time
 
 import httpx
 
+from candidate_guard import candidate_deadline, remaining
+
 FIRST = "a0000000-0000-0000-0000-000000000001"
 SECOND = "b0000000-0000-0000-0000-000000000002"
 MODEL = "gpt-5.4-mini-2026-03-17"
@@ -18,7 +20,14 @@ QUESTIONS = {
 
 
 def client():
-    return httpx.Client(base_url=os.environ["TW_API_ORIGIN"]+"/api", trust_env=False, timeout=38)
+    deadline = candidate_deadline()
+    hooks = {}
+    if deadline is not None:
+        def bound(request):
+            request.extensions["timeout"] = httpx.Timeout(min(38, remaining(deadline))).as_dict()
+        hooks = {"request": [bound]}
+    return httpx.Client(base_url=os.environ["TW_API_ORIGIN"]+"/api", trust_env=False,
+                        timeout=38, event_hooks=hooks)
 
 
 def wait_for_api():
@@ -29,7 +38,8 @@ def wait_for_api():
                     return
             except httpx.TransportError:
                 pass
-            time.sleep(.5)
+            deadline = candidate_deadline()
+            time.sleep(.5 if deadline is None else min(.5, remaining(deadline)))
     raise RuntimeError("API did not start")
 
 
