@@ -150,10 +150,10 @@ flowchart LR
 
 | 目录 | 职责 |
 | --- | --- |
-| [web](web/) | 登录、企业切换、报表、证据下钻与人工处理 |
+| [web](web/) | 登录、企业切换、报表、证据下钻与人工处理；前端按组织、报表、调查、跟进与数据导入划分至 `src/features/` |
 | [api](api/) | 会话、权限、查询、调查编排和写入前的版本复核 |
 | [worker](worker/) | 文件质检、交付入账、窗口计算、发布和任务领取 |
-| [agent](agent/) | 与外部模型通信并验证结构化响应 |
+| [agent](agent/) | 与外部模型通信并验证结构化响应；独立真实模型验收脚本位于 `evaluation/` |
 | [db](db/) | 数据库角色、迁移、租户行级策略与隔离测试 |
 | [demo](demo/) · [ops](ops/) | 合成批次与空库演示、数据库备份和恢复 |
 | [deploy/compose](deploy/compose/) · [compose.yaml](compose.yaml) | 数据库共享定义、可选调查场景和完整应用默认编排 |
