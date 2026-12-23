@@ -165,6 +165,9 @@ class InspectionTest(unittest.TestCase):
             (b"run error: init error: DB error: failed to download vulnerability DB: private", "VULNERABILITY_DATABASE"),
             (b"run error: init error: DB error: Java DB error: private", "JAVA_DATABASE"),
             (b"flag error: private", "FLAG_VALIDATION"),
+            (b"remote Maven repositories returned 429 Too Many Requests for:", "MAVEN_RATE_LIMIT"),
+            (b"remote Maven repository returned 429 Too Many Requests for private", "MAVEN_RATE_LIMIT"),
+            (b"private 429 unknown", "UNCLASSIFIED_FATAL"),
             (b"run error: fs scan error: private", "FILESYSTEM_SCAN"),
             (b"run error: filesystem scan error: private", "UNCLASSIFIED_FATAL"),
             (b"run error: report error: private", "REPORT_WRITE"),
@@ -290,6 +293,17 @@ class InspectionTest(unittest.TestCase):
         self.assertIn('tar -xzf "$archive" -C "$temp" trivy', final)
         self.assertEqual(workflow.count("git archive "), 2)
         self.assertEqual(workflow.count("curl --fail"), 1)
+        self.assertLess(workflow.index("id: maven"), workflow.index('temp="$RUNNER_TEMP/tillweave-inspection"'))
+        self.assertIn("fail-on-cache-miss: true", workflow)
+        prepare = 'python3 deploy/prepare_maven_scan_cache.py "$temp/maven-home"'
+        self.assertIn(prepare, pre)
+        self.assertIn(prepare, final)
+        self.assertIn('HOME="$temp/maven-home"', pre)
+        self.assertIn('HOME="$temp/maven-home"', final)
+        self.assertLess(final.index(prepare), final.index('cmp "$RUNNER_TEMP/tillweave-inspection/maven-poms.sha256"'))
+        self.assertLess(final.index('cmp "$RUNNER_TEMP/tillweave-inspection/maven-poms.sha256"'), final.index('python3 deploy/inspect_candidate.py'))
+        self.assertEqual(workflow.count("steps.maven.outputs.cache-matched-key"), 2)
+
 
 
 if __name__ == "__main__":
