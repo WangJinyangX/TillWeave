@@ -23,6 +23,8 @@ TillWeave 自有源码按 [MIT](LICENSE) 许可提供。外部包和镜像保留
 
 [Worker](worker/requirements.txt) 使用 [Psycopg](https://github.com/psycopg/psycopg) 和 psycopg-binary（LGPL-3.0）。二进制 wheel 另含 libpq 等原生库，核对目标平台 wheel 附带的许可和源码来源。
 
+历史正式 v1.0.0 的 Linux/amd64 Worker 已有对应的 [wheel 来源索引](licenses/worker-wheel-sources.json)：上游构建日志记录了依赖锁中的 wheel 摘要、构建镜像摘要和原生库所属软件包版本；其中 libpq 缓存构建使用的 OpenSSL 版本与最终 wheel 实际捆绑版本不同，不能混同。索引记录六套对应 Alpine 配方及 27 项材料摘要（21 项小文件已核对，六个源码归档尚未下载核对）。这是历史来源证据，不是完整的对应源码分发包，也不证明新候选制品的实际内容。正式分发前仍须核验目标 wheel、原生库、许可全文、实际源码材料及最终镜像。
+
 [只读调查服务](agent/requirements.txt) 使用 FastAPI、Pydantic、AnyIO、h11 等 MIT 组件，Starlette、Uvicorn、HTTPX、HTTPCore、Click、idna 等 BSD-3-Clause 组件，以及 certifi（MPL-2.0）和 typing_extensions（PSF-2.0）。保留各发行包的 `.dist-info` 及许可文件。
 
 ## 容器和分发
