@@ -188,6 +188,8 @@ FATAL_PREFIXES = (
     ("flag bind error:", "FLAG_VALIDATION"),
     ("flag error:", "FLAG_VALIDATION"),
     ("unknown flag:", "FLAG_VALIDATION"),
+    ("remote Maven repositories returned 429 Too Many Requests for:", "MAVEN_RATE_LIMIT"),
+    ("remote Maven repository returned 429 Too Many Requests for ", "MAVEN_RATE_LIMIT"),
     ("run error: fs scan error:", "FILESYSTEM_SCAN"),
     ("run error: image scan error:", "IMAGE_SCAN"),
     ("run error: filter error:", "FILTER"),

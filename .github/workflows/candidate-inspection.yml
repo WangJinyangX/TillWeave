@@ -41,7 +41,18 @@ jobs:
           test "$(git ls-remote --heads origin main)" = "$(printf '%s\trefs/heads/main' "$EXPECTED_SOURCE")"
           test -z "$(git status --porcelain)"
           python3 deploy/check_version.py "$INTENDED_VERSION"
+      - id: maven
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: api/target/maven-dependencies
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
+          fail-on-cache-miss: true
       - name: Install the verified scanner and require clear tracked source
+        env:
+          MAVEN_CACHE_HIT: ${{ steps.maven.outputs.cache-hit }}
+          MAVEN_CACHE_PRIMARY: ${{ steps.maven.outputs.cache-primary-key }}
+          MAVEN_CACHE_MATCHED: ${{ steps.maven.outputs.cache-matched-key }}
+          MAVEN_CACHE_EXPECTED: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
         run: |
           set -euo pipefail
           temp="$RUNNER_TEMP/tillweave-inspection"
@@ -52,11 +63,9 @@ jobs:
             -o "$temp/trivy.tar.gz"
           printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 "$temp/trivy.tar.gz" | sha256sum --check
           tar -xzf "$temp/trivy.tar.gz" -C "$temp" trivy
-          python3 deploy/inspect_candidate.py --source-preflight "$temp/trivy" "$temp/tracked"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: api/target/maven-dependencies
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
+          python3 deploy/prepare_maven_scan_cache.py "$temp/maven-home" > "$temp/maven-poms.sha256"
+          scanner_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+          HOME="$temp/maven-home" XDG_CACHE_HOME="$scanner_cache" python3 deploy/inspect_candidate.py --source-preflight "$temp/trivy" "$temp/tracked"
       - name: Build using the existing runtime recipes
         run: |
           set -euo pipefail
@@ -70,6 +79,11 @@ jobs:
               -t "tillweave-inspection-$component:sha-$EXPECTED_SOURCE" "$component"
           done
       - name: Inspect exact images and tracked source again
+        env:
+          MAVEN_CACHE_HIT: ${{ steps.maven.outputs.cache-hit }}
+          MAVEN_CACHE_PRIMARY: ${{ steps.maven.outputs.cache-primary-key }}
+          MAVEN_CACHE_MATCHED: ${{ steps.maven.outputs.cache-matched-key }}
+          MAVEN_CACHE_EXPECTED: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/tillweave-inspection/trivy.tar.gz"
@@ -78,7 +92,10 @@ jobs:
           git archive "$EXPECTED_SOURCE" | tar -x -C "$temp/tracked"
           printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$temp" trivy
-          python3 deploy/inspect_candidate.py "$temp/trivy" "$temp/tracked" "$temp/inspection.json"
+          python3 deploy/prepare_maven_scan_cache.py "$temp/maven-home" > "$temp/maven-poms.sha256"
+          cmp "$RUNNER_TEMP/tillweave-inspection/maven-poms.sha256" "$temp/maven-poms.sha256" >/dev/null
+          scanner_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+          HOME="$temp/maven-home" XDG_CACHE_HOME="$scanner_cache" python3 deploy/inspect_candidate.py "$temp/trivy" "$temp/tracked" "$temp/inspection.json"
       - name: Upload only the non-promotable aggregate receipt
         if: ${{ always() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
