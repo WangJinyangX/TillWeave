@@ -304,7 +304,7 @@ GET `/api/companies/{company}/uploads/pending` 按企业、门店、来源和批
 
 ## 平台管理
 
-使用 Compose 时按[首次初始化步骤](../README.md#自行创建平台和企业)执行。若使用本机打包的 API，在受控终端中设置目标库 `TW_JDBC_URL`，仅首次安装时执行 `java -jar api/target/api-0.1.0-SNAPSHOT.jar --init-platform`。按提示输入平台登录名、新口令和迁移角色口令。该命令不启动网页服务，已存在平台账户时拒绝重建。使用独立数据库连接，勿把迁移口令交给常驻 API。
+使用 Compose 时按[首次初始化步骤](../README.md#自行创建平台和企业)执行。若使用本机打包的 API，在受控终端中设置目标库 `TW_JDBC_URL`，仅首次安装时执行 `java -jar "api/target/api-$(cat VERSION).jar" --init-platform`。按提示输入平台登录名、新口令和迁移角色口令。该命令不启动网页服务，已存在平台账户时拒绝重建。使用独立数据库连接，勿把迁移口令交给常驻 API。
 
 平台管理员登录后，向 `POST /api/platform/tenants` 发送 JSON 字段 `name`、`login`、`password` 以开通企业和首位企业管理员。名称最多 100 个字符，登录名为 3–64 个小写字母、数字、点、下划线或连字符，口令至少 12 个字符且 UTF-8 不超过 72 字节。成功返回 201 和 `tenantId`。输入无效返回 400，账户冲突返回 409，不覆盖已有口令。
 

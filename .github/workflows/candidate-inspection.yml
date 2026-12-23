@@ -40,6 +40,7 @@ jobs:
           test "$EXPECTED_SOURCE" = "$(git rev-parse HEAD)"
           test "$(git ls-remote --heads origin main)" = "$(printf '%s\trefs/heads/main' "$EXPECTED_SOURCE")"
           test -z "$(git status --porcelain)"
+          python3 deploy/check_version.py "$INTENDED_VERSION"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: api/target/maven-dependencies

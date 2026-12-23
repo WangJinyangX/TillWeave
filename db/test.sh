@@ -6,6 +6,10 @@ source_dir=$(pwd -W 2>/dev/null || pwd)
 if [ "${1:-}" = worker ]; then
     image=$(docker build -q -f ../worker/Dockerfile.test ../worker)
 elif [ "${1:-}" = api ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
+    version=$(cat ../VERSION)
+    case "$version" in *[!0-9.]*) echo 'Invalid application VERSION' >&2; exit 1 ;; esac
+    printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+    api_jar="target/api-$version.jar"
     # Keep Maven diagnostics visible when BuildKit fails before test startup.
     mkdir -p ../api/target/maven-dependencies
     iidfile=../api/target/test-image-id-$1
@@ -89,7 +93,7 @@ if [ "$mode" = web ]; then
     fi
     api=$(docker run --rm -d --network "container:$db" "$@" \
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
-        --entrypoint java "$image" -jar target/api-0.1.0-SNAPSHOT.jar)
+        --entrypoint java "$image" -jar "$api_jar")
     trap 'docker stop -t 5 "$api" "$db" >/dev/null' EXIT
     if [ "$mode" = agent ]; then
         TW_API_ORIGIN="http://$(docker port "$db" 8080/tcp)"
@@ -129,7 +133,7 @@ if [ "$mode" = web ]; then
     api=$(docker run --rm -d --network "container:$db" \
         -e TW_AGENT_TOKEN -e TW_AGENT_URL=http://127.0.0.1:8000 \
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
-        --entrypoint java "$image" -jar target/api-0.1.0-SNAPSHOT.jar)
+        --entrypoint java "$image" -jar "$api_jar")
     unset TW_AGENT_TOKEN
     TW_TEST_AGENT=$stub npm test -- --grep '补齐后|@period' --output=test-results/complete
     publish_demo complete --notices
