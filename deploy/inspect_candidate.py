@@ -156,20 +156,92 @@ def inspect_image(ref, source, version, external=False):
     return inspect_fields(raw, ref, source, version, external)
 
 
-def scan(scanner, target_type, target, raw_path, identity=None):
+# Error categories are intentionally static. Never render the scanner's raw
+# diagnostic text, result targets, package names, or unrecognized strings.
+REPORT_ERROR_CODES = {
+    "Unexpected scanner report identity": "REPORT_IDENTITY",
+    "Scanner image identity differs": "IMAGE_IDENTITY",
+    "Missing scanner result scope": "MISSING_SCOPE",
+    "Malformed scanner result": "MALFORMED_RESULT",
+    "Unknown package scan type": "PACKAGE_TYPE",
+    "Malformed package inventory": "MALFORMED_PACKAGES",
+    "Unknown configuration scan type": "CONFIG_TYPE",
+    "Unknown or excepted configuration result": "CONFIG_STATUS",
+    "Configuration summary and checks disagree": "CONFIG_COUNTS",
+    "Unknown or disabled scanner result scope": "RESULT_SCOPE",
+    "Unexpected or disabled scanner result fields": "RESULT_FIELDS",
+    "Missing required package scan scope": "PACKAGE_SCOPE",
+    "Missing tracked configuration scan scope": "CONFIG_SCOPE",
+    "Scanner execution and findings disagree": "EXIT_COUNTS",
+    "Malformed scanner finding": "MALFORMED_FINDING",
+}
+DIAGNOSTIC_CODES = set(REPORT_ERROR_CODES.values()) | {
+    "SCANNER_EXECUTION", "MISSING_REPORT", "REPORT_READ", "REPORT_JSON", "UNCLASSIFIED_REPORT"
+}
+
+
+def scan_diagnostic(stage, code, exit_code, report=None, expected_target=None):
+    result = {"stage": stage if stage in (*COMPONENTS, "tracked-source") else "unknown-stage",
+              "code": code if code in DIAGNOSTIC_CODES else "UNCLASSIFIED_REPORT",
+              "exitCode": exit_code if type(exit_code) is int else None}
+    if isinstance(report, dict):
+        trivy = report.get("Trivy")
+        classes = {name: 0 for name in (*PACKAGE_TYPES, "secret", "config", "unknown")}
+        items = report.get("Results")
+        if isinstance(items, list):
+            for item in items:
+                classification = item.get("Class") if isinstance(item, dict) else None
+                key = classification if isinstance(classification, str) and classification in classes else "unknown"
+                classes[key] += 1
+        result.update({
+            "schemaMatches": type(report.get("SchemaVersion")) is int and report["SchemaVersion"] == 2,
+            "scannerVersionMatches": isinstance(trivy, dict) and trivy.get("Version") == SCANNER_VERSION,
+            "artifactTypeMatches": report.get("ArtifactType") == ("filesystem" if stage == "tracked-source" else "container_image"),
+            "artifactNameMatches": isinstance(expected_target, str) and report.get("ArtifactName") == expected_target,
+            "resultsAreList": isinstance(items, list),
+            "resultClassCounts": classes,
+        })
+    return result
+
+
+def emit_scan_diagnostic(stage, code, exit_code, report=None, expected_target=None):
+    print("Candidate inspection diagnostic: " +
+          json.dumps(scan_diagnostic(stage, code, exit_code, report, expected_target), sort_keys=True), flush=True)
+
+
+def scan(scanner, target_type, target, raw_path, identity=None, *, stage):
     scanners = "vuln,secret" if identity else "vuln,secret,misconfig"
     flags = ["--image-src", "docker"] if identity else ["--include-non-failures"]
-    process = subprocess.run(
-        [scanner, target_type, *flags, "--no-progress", "--scanners", scanners,
-         "--severity", "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL", "--ignorefile", os.devnull,
-         "--list-all-pkgs", "--exit-code", "1", "--format", "json", "-o", str(raw_path), target],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    try:
+        process = subprocess.run(
+            [scanner, target_type, *flags, "--no-progress", "--scanners", scanners,
+             "--severity", "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL", "--ignorefile", os.devnull,
+             "--list-all-pkgs", "--exit-code", "1", "--format", "json", "-o", str(raw_path), target],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        emit_scan_diagnostic(stage, "SCANNER_EXECUTION", None)
+        raise
     if not raw_path.is_file():
-        raise ValueError(f"Scanner did not produce a report (exit={process.returncode})")
-    raw = raw_path.read_bytes()
-    return summarize_report(json.loads(raw), hashlib.sha256(raw).hexdigest(),
-                            process.returncode, target, identity)
+        emit_scan_diagnostic(stage, "MISSING_REPORT", process.returncode)
+        raise ValueError("Scanner did not produce a report")
+    try:
+        raw = raw_path.read_bytes()
+    except OSError:
+        emit_scan_diagnostic(stage, "REPORT_READ", process.returncode)
+        raise
+    try:
+        report = json.loads(raw)
+    except (ValueError, UnicodeError):
+        emit_scan_diagnostic(stage, "REPORT_JSON", process.returncode)
+        raise
+    try:
+        return summarize_report(report, hashlib.sha256(raw).hexdigest(),
+                                process.returncode, target, identity)
+    except (ValueError, KeyError, TypeError) as error:
+        code = REPORT_ERROR_CODES.get(str(error), "UNCLASSIFIED_REPORT")
+        emit_scan_diagnostic(stage, code, process.returncode, report, target)
+        raise
 
 
 def main(scanner, tracked, output):
@@ -193,10 +265,10 @@ def main(scanner, tracked, output):
     with tempfile.TemporaryDirectory(prefix="tillweave-candidate-") as private:
         raw_dir = Path(private)
         print("Inspecting tracked source", flush=True)
-        scans["tracked-source"] = scan(scanner, "fs", tracked, raw_dir / "source.json")
+        scans["tracked-source"] = scan(scanner, "fs", tracked, raw_dir / "source.json", stage="tracked-source")
         for name, ref in refs.items():
             print(f"Inspecting {name}", flush=True)
-            scans[name] = scan(scanner, "image", ref, raw_dir / f"{name}.json", images[name])
+            scans[name] = scan(scanner, "image", ref, raw_dir / f"{name}.json", images[name], stage=name)
             if inspect_image(ref, source, version, name == "db") != images[name]:
                 raise ValueError("Candidate image changed during scan")
     if images != {name: inspect_image(ref, source, version, name == "db") for name, ref in refs.items()}:

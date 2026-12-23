@@ -1,7 +1,9 @@
 import copy
+import json
 import unittest
+from unittest.mock import Mock, patch
 
-from deploy.inspect_candidate import FIELDS, inspect_fields, postgres_ref, summarize_report
+from deploy.inspect_candidate import FIELDS, inspect_fields, postgres_ref, scan, scan_diagnostic, summarize_report
 
 SHA = "a" * 40
 DIGEST = "sha256:" + "b" * 64
@@ -101,6 +103,59 @@ class InspectionTest(unittest.TestCase):
             report["Results"][0].update(change)
             with self.subTest(change=list(change)), self.assertRaises(ValueError):
                 summarize_report(report, "e" * 64, 0, REF, IMAGE)
+
+    def test_diagnostic_has_only_allowlisted_metadata(self):
+        report = copy.deepcopy(REPORT)
+        report["Trivy"]["Version"] = "private fixture version"
+        report["Results"].extend([{"Class": "private fixture class", "Target": "private fixture target"},
+                                  {"Class": ["malformed private fixture"]}])
+        diagnostic = scan_diagnostic("tracked-source", "RESULT_SCOPE", 1, report)
+        self.assertEqual(diagnostic["resultClassCounts"],
+                         {"os-pkgs": 1, "lang-pkgs": 0, "secret": 0, "config": 0, "unknown": 2})
+        self.assertFalse(diagnostic["scannerVersionMatches"])
+        self.assertTrue(diagnostic["schemaMatches"])
+        self.assertEqual(diagnostic["exitCode"], 1)
+        self.assertNotIn("private fixture", str(diagnostic))
+        self.assertEqual(scan_diagnostic("private-stage", "private-error", "private-exit"),
+                         {"stage": "unknown-stage", "code": "UNCLASSIFIED_REPORT", "exitCode": None})
+
+    def test_missing_report_and_invalid_json_diagnostics_still_fail(self):
+        path = Mock()
+        path.is_file.return_value = False
+        with patch("deploy.inspect_candidate.subprocess.run", return_value=Mock(returncode=2)), \
+                patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
+            with self.assertRaises(ValueError):
+                scan("scanner", "fs", "/fixture", path, stage="tracked-source")
+            diagnostic.assert_called_once_with("tracked-source", "MISSING_REPORT", 2)
+        path.is_file.return_value = True
+        path.read_bytes.return_value = b"invalid JSON private fixture"
+        with patch("deploy.inspect_candidate.subprocess.run", return_value=Mock(returncode=1)), \
+                patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
+            with self.assertRaises(ValueError):
+                scan("scanner", "fs", "/fixture", path, stage="tracked-source")
+            diagnostic.assert_called_once_with("tracked-source", "REPORT_JSON", 1)
+
+    def test_normal_scan_unchanged_and_no_error_diagnostic(self):
+        path = Mock()
+        path.is_file.return_value = True
+        path.read_bytes.return_value = json.dumps(REPORT).encode()
+        with patch("deploy.inspect_candidate.subprocess.run", return_value=Mock(returncode=0)), \
+                patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
+            result = scan("scanner", "image", REF, path, IMAGE, stage="api")
+            self.assertEqual(result["status"], "clear")
+            diagnostic.assert_not_called()
+
+    def test_report_scope_failure_has_diagnostic_and_no_success(self):
+        path = Mock()
+        path.is_file.return_value = True
+        report = copy.deepcopy(REPORT)
+        report["Results"][0]["Class"] = "private fixture"
+        path.read_bytes.return_value = json.dumps(report).encode()
+        with patch("deploy.inspect_candidate.subprocess.run", return_value=Mock(returncode=0)), \
+                patch("deploy.inspect_candidate.emit_scan_diagnostic") as diagnostic:
+            with self.assertRaises(ValueError):
+                scan("scanner", "image", REF, path, IMAGE, stage="api")
+            diagnostic.assert_called_once_with("api", "RESULT_SCOPE", 0, report, REF)
 
 
 if __name__ == "__main__":
