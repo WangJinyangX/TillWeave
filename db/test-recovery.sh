@@ -12,7 +12,27 @@ TW_DEMO_PASSWORD=$(openssl rand -hex 24)
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_DEMO_PASSWORD
 export COMPOSE_PROJECT_NAME=$source_project
 compose() {
+    if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+        if [ "${1:-}" = run ]; then
+            verify_candidate_db
+            shift
+            set -- run --pull never "$@"
+        fi
+        set -- -f "${TW_IMAGE_FILE:?Set the candidate image overlay}" "$@"
+    fi
     docker compose -f compose.yaml -f db/test/app.yml "$@"
+}
+verify_candidate_db() {
+    id=$(compose ps -aq db)
+    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" recovery-db "db=$id"
+}
+start_database() {
+    if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+        compose up -d --no-build --pull never --wait db
+        verify_candidate_db
+    else
+        compose up -d --wait db
+    fi
 }
 sql() {
     compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d tillweave -c "$1"
@@ -25,9 +45,19 @@ check_data() {
        (select md5(string_agg(result::text,',' order by version_id)) from tw.metric_version),
        (select md5(string_agg(password_hash,',' order by account_id)) from tw.account)"
 }
+# Both new projects must be verified before either is created or eligible for cleanup.
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    for project in "$source_project" "$target"; do
+        python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-fixture "$project" "${TW_IMAGE_FILE:?Set the candidate image overlay}"
+    done
+fi
+python db/test/check_candidate.py preflight "$source_project"
+python db/test/check_candidate.py preflight "$target"
 trap 'COMPOSE_PROJECT_NAME=$source_project compose down; COMPOSE_PROJECT_NAME=$target compose down' EXIT
-compose up -d --wait db
-compose build worker
+start_database
+if [ -z "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    compose build worker
+fi
 migrate_through() {
     compose run --rm -T --no-deps --entrypoint sh migrate -ec '
         mkdir -p /tmp/old/migrations
@@ -50,9 +80,12 @@ sql "insert into tw.handling(tenant_id,alert_id,version,evidence,actor_id,reques
 before=$(check_data)
 mkdir -p .local
 dir=".local/$source_project"
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    verify_candidate_db
+fi
 sh ops/database.sh backup "$dir"
 export COMPOSE_PROJECT_NAME=$target
-compose up -d --wait db
+start_database
 sh ops/database.sh restore "$dir"
 test "$before" = "$(check_data)"
 if sh ops/database.sh restore "$dir"; then
@@ -113,7 +146,13 @@ test "$(sql "set role tw_api; select count(*) from tw.metric_version")" = 0
 test "$(sql "set role tw_api; set tw.tenant_id='a0000000-0000-0000-0000-000000000001';
     select m.result->>'net_fen' from tw.metric_version m join tw.store s using(tenant_id,store_id)
     where code='A' and source='demo' and starts_at='2026-12-08 18:00+08'")" = 126000
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    verify_candidate_db
+fi
 export COMPOSE_PROJECT_NAME=$source_project
+if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    verify_candidate_db
+fi
 test "$(sql 'select max(version) from tw.migration')" = 21
 test "$before" = "$(check_data)"
 echo "Verified restore, rollback and upgrade. Synthetic backup $dir"
