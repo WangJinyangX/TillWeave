@@ -43,6 +43,7 @@ fi
 url=http://$(compose port web 8080)
 curl -fsS "$url/" | grep -q TillWeave
 curl -fsS "$url/licenses.txt" | grep -q '@vue/runtime-dom'
+curl -fsS "$url/api/health" >/dev/null
 curl -fsS "$url/api/csrf" >/dev/null
 test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/session")" = 401
 compose exec -T worker python -c '
@@ -53,8 +54,14 @@ with psycopg.connect(password=pathlib.Path("/run/secrets/db_worker").read_text()
 python - "$url" <<'PY'
 import json, sys, urllib.request
 from http.cookiejar import CookieJar
-client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+cookies = CookieJar()
+client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
 base = sys.argv[1]+"/api/"
+for _ in range(3):
+    with client.open(base+"health") as response:
+        assert response.status == 204 and response.read() == b""
+        assert not response.headers.get_all("Set-Cookie")
+    assert not list(cookies)
 csrf = json.load(client.open(base+"csrf"))["token"]
 try:
     client.open(urllib.request.Request(base+"login", b"username=nobody&password=invalid",
@@ -66,6 +73,7 @@ else:
 PY
 test "$(compose exec -T db psql -XAt -U postgres -d tillweave -c "select count(*) from pg_stat_activity where usename='tw_api'")" -gt 0
 compose stop agent
+curl -fsS "$url/api/health" >/dev/null
 curl -fsS "$url/api/csrf" >/dev/null
 TW_DEMO_PASSWORD=$(openssl rand -hex 24)
 export TW_DEMO_PASSWORD COMPOSE_PROJECT_NAME=$project
