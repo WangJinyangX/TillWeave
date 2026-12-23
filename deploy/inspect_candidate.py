@@ -1,0 +1,220 @@
+"""Collect allowlisted candidate facts, never raw reports or release authorization."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+COMPONENTS = ("api", "web", "worker", "agent", "db")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+SOURCE_URL = "https://github.com/WangJinyangX/TillWeave"
+SCANNER_VERSION = "0.77.0"
+FIELDS = (
+    '{"id":{{json .ID}},"os":{{json .Os}},"architecture":{{json .Architecture}},'
+    '"layers":{{json .RootFS.Layers}},"repoDigests":{{json .RepoDigests}},'
+    '"source":{{json (index .Config.Labels "org.opencontainers.image.source")}},'
+    '"revision":{{json (index .Config.Labels "org.opencontainers.image.revision")}},'
+    '"version":{{json (index .Config.Labels "org.opencontainers.image.version")}}}'
+)
+# Trivy v0.77.0 pkg/types/report.go, pkg/fanal/types/const.go.
+FINDINGS = ("Vulnerabilities", "Secrets", "Misconfigurations")
+PACKAGE_TYPES = {
+    "os-pkgs": set("activestate alma alpine amazon azurelinux bottlerocket cbl-mariner centos centos-stream "
+                   "chainguard coreos debian echo fedora minimos opensuse opensuse-leap opensuse-tumbleweed "
+                   "oracle photon redhat rocky slem sles ubuntu wolfi".split()),
+    "lang-pkgs": set("bundler gemspec cargo composer composer-vendor npm bun nuget dotnet-core packages-props "
+                     "pip pipenv poetry uv pylock conda-pkg conda-environment python-pkg node-pkg yarn pnpm "
+                     "jar pom gradle sbt gobinary gomod javascript rustbinary conan cocoapods swift pub hex "
+                     "bitnami julia kubernetes eks gke aks rke ocp".split()),
+}
+CONFIG_TYPES = set("json yaml dockerfile terraform terraformplan terraformplan-snapshot cloudformation "
+                   "kubernetes helm cloud azure-arm ansible".split())
+
+
+def postgres_ref(text):
+    matches = re.findall(r"^x-postgres: &postgres (postgres@sha256:[0-9a-f]{64})$", text, re.M)
+    if len(matches) != 1:
+        raise ValueError("Expected one exact external database image")
+    return matches[0]
+
+
+def inspect_fields(raw, ref, source, version, external=False):
+    if (raw.get("os") != "linux" or raw.get("architecture") != "amd64"
+            or not isinstance(raw.get("id"), str) or not DIGEST.fullmatch(raw["id"])
+            or not isinstance(raw.get("layers"), list) or not raw["layers"]
+            or not all(isinstance(layer, str) and DIGEST.fullmatch(layer) for layer in raw["layers"])):
+        raise ValueError("Missing candidate platform or image identity")
+    identity = {"ref": ref, "id": raw["id"], "orderedDiffIds": raw["layers"]}
+    if external:
+        repos = raw.get("repoDigests")
+        if not isinstance(repos, list) or not any(
+                name + ref.removeprefix("postgres") in repos
+                for name in ("postgres", "docker.io/library/postgres", "library/postgres")):
+            raise ValueError("External database digest mismatch")
+        identity["externalSource"] = "official-postgres"
+    else:
+        if (raw.get("source"), raw.get("revision"), raw.get("version")) != (SOURCE_URL, source, version):
+            raise ValueError("Unexpected application image labels")
+        identity["source"] = source
+        identity["intendedVersion"] = version
+    return identity
+
+
+def summarize_report(report, report_sha, exit_code, expected_name, identity=None):
+    artifact_type = "container_image" if identity else "filesystem"
+    if (not isinstance(report, dict) or report.get("SchemaVersion") != 2
+            or report.get("ArtifactName") != expected_name or report.get("ArtifactType") != artifact_type
+            or not isinstance(report.get("Trivy"), dict)
+            or report["Trivy"].get("Version") != SCANNER_VERSION
+            or not re.fullmatch(r"[0-9a-f]{64}", report_sha)):
+        raise ValueError("Unexpected scanner report identity")
+    if identity:
+        metadata = report.get("Metadata")
+        if (not isinstance(metadata, dict) or metadata.get("ImageID") != identity["id"]
+                or metadata.get("DiffIDs") != identity["orderedDiffIds"]):
+            raise ValueError("Scanner image identity differs")
+    results = report.get("Results")
+    if not isinstance(results, list) or not results:
+        raise ValueError("Missing scanner result scope")
+    packages = {"os-pkgs": 0, "lang-pkgs": 0}
+    counts = {key: 0 for key in FINDINGS}
+    configuration_checks = {"passed": 0, "failed": 0}
+    for result in results:
+        if (not isinstance(result, dict) or not isinstance(result.get("Target"), str)
+                or not result["Target"] or not isinstance(result.get("Class"), str)):
+            raise ValueError("Malformed scanner result")
+        classification = result["Class"]
+        permitted = {"Target", "Class"}
+        if classification in packages:
+            permitted |= {"Type", "Packages", "Vulnerabilities"}
+            if result.get("Type") not in PACKAGE_TYPES[classification]:
+                raise ValueError("Unknown package scan type")
+            entries = result.get("Packages", [])
+            if (not isinstance(entries, list) or any(not isinstance(entry, dict)
+                    or not isinstance(entry.get("Name"), str) or not entry["Name"] for entry in entries)):
+                raise ValueError("Malformed package inventory")
+            packages[classification] += len(entries)
+            counts["Vulnerabilities"] += len(finding_rows(result, "Vulnerabilities", "VulnerabilityID"))
+        elif classification == "secret":
+            permitted |= {"Secrets"}
+            counts["Secrets"] += len(finding_rows(result, "Secrets", "RuleID"))
+        elif classification == "config" and identity is None:
+            permitted |= {"Type", "MisconfSummary", "Misconfigurations"}
+            if result.get("Type") not in CONFIG_TYPES:
+                raise ValueError("Unknown configuration scan type")
+            # --include-non-failures is enabled for the tracked-source scan.
+            # The official summary counts PASS/FAIL; EXCEPTION is not accepted.
+            rows = finding_rows(result, "Misconfigurations", "ID")
+            status = [row.get("Status") for row in rows]
+            if any(value not in ("PASS", "FAIL") for value in status):
+                raise ValueError("Unknown or excepted configuration result")
+            passed, failed = status.count("PASS"), status.count("FAIL")
+            summary = result.get("MisconfSummary")
+            if (not isinstance(summary, dict) or set(summary) != {"Successes", "Failures"}
+                    or any(type(value) is not int or value < 0 for value in summary.values())
+                    or summary != {"Successes": passed, "Failures": failed} or not rows):
+                raise ValueError("Configuration summary and checks disagree")
+            configuration_checks["passed"] += passed
+            configuration_checks["failed"] += failed
+            counts["Misconfigurations"] += failed
+        else:
+            raise ValueError("Unknown or disabled scanner result scope")
+        # Official JSON omits unused fields. Reject unexpected fields rather
+        # than interpreting ignored/modified/custom results as a clean scan.
+        if set(result) - permitted:
+            raise ValueError("Unexpected or disabled scanner result fields")
+    if not packages["os-pkgs" if identity else "lang-pkgs"]:
+        raise ValueError("Missing required package scan scope")
+    if identity is None and not sum(configuration_checks.values()):
+        raise ValueError("Missing tracked configuration scan scope")
+    found = sum(counts.values())
+    if exit_code != (1 if found else 0):
+        raise ValueError("Scanner execution and findings disagree")
+    return {"reportSha256": report_sha, "exitCode": exit_code,
+            "resultCount": len(results), "packageCounts": packages,
+            "configurationChecks": configuration_checks,
+            "findingCounts": counts, "status": "findings" if found else "clear"}
+
+
+def finding_rows(result, field, identifier):
+    rows = result.get(field, [])
+    if (not isinstance(rows, list) or any(not isinstance(row, dict)
+            or not isinstance(row.get(identifier), str) or not row[identifier] for row in rows)):
+        raise ValueError("Malformed scanner finding")
+    return rows
+
+def command(*args):
+    return subprocess.run(args, check=True, capture_output=True).stdout
+
+
+def inspect_image(ref, source, version, external=False):
+    raw = json.loads(command("docker", "image", "inspect", "--format", FIELDS, ref))
+    return inspect_fields(raw, ref, source, version, external)
+
+
+def scan(scanner, target_type, target, raw_path, identity=None):
+    scanners = "vuln,secret" if identity else "vuln,secret,misconfig"
+    flags = ["--image-src", "docker"] if identity else ["--include-non-failures"]
+    process = subprocess.run(
+        [scanner, target_type, *flags, "--no-progress", "--scanners", scanners,
+         "--severity", "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL", "--ignorefile", os.devnull,
+         "--list-all-pkgs", "--exit-code", "1", "--format", "json", "-o", str(raw_path), target],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    if not raw_path.is_file():
+        raise ValueError(f"Scanner did not produce a report (exit={process.returncode})")
+    raw = raw_path.read_bytes()
+    return summarize_report(json.loads(raw), hashlib.sha256(raw).hexdigest(),
+                            process.returncode, target, identity)
+
+
+def main(scanner, tracked, output):
+    source = os.environ["EXPECTED_SOURCE"]
+    version = os.environ["INTENDED_VERSION"]
+    run = os.environ["GITHUB_RUN_ID"]
+    attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    if (not re.fullmatch(r"[0-9a-f]{40}", source) or source != os.environ["GITHUB_SHA"]
+            or source != command("git", "rev-parse", "HEAD").decode().strip()
+            or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version)
+            or not all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run, attempt))):
+        raise ValueError("Unexpected source or workflow identity")
+    tracked = str(Path(tracked).resolve())
+    database = postgres_ref((Path(tracked) / "deploy/compose/database.yaml").read_text(encoding="utf-8"))
+    refs = {component: f"tillweave-inspection-{component}:sha-{source}"
+            for component in COMPONENTS if component != "db"}
+    refs["db"] = database
+    command("docker", "pull", "--platform", "linux/amd64", database)
+    images = {name: inspect_image(ref, source, version, name == "db") for name, ref in refs.items()}
+    scans = {}
+    with tempfile.TemporaryDirectory(prefix="tillweave-candidate-") as private:
+        raw_dir = Path(private)
+        print("Inspecting tracked source", flush=True)
+        scans["tracked-source"] = scan(scanner, "fs", tracked, raw_dir / "source.json")
+        for name, ref in refs.items():
+            print(f"Inspecting {name}", flush=True)
+            scans[name] = scan(scanner, "image", ref, raw_dir / f"{name}.json", images[name])
+            if inspect_image(ref, source, version, name == "db") != images[name]:
+                raise ValueError("Candidate image changed during scan")
+    if images != {name: inspect_image(ref, source, version, name == "db") for name, ref in refs.items()}:
+        raise ValueError("Candidate image identity changed")
+    receipt = {"schemaVersion": 1, "source": source, "intendedVersion": version,
+               "runId": run, "runAttempt": attempt, "platform": "linux/amd64",
+               "scannerVersion": SCANNER_VERSION, "images": images, "scans": scans,
+               "promotionAllowed": False, "sourceDistributionVerified": False,
+               "isolatedBusinessAcceptanceVerified": False}
+    with Path(output).open("x", encoding="utf-8") as stream:
+        json.dump(receipt, stream, indent=2)
+        stream.write("\n")
+    return int(any(summary["status"] != "clear" for summary in scans.values()))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(*sys.argv[1:]))
+    except (ValueError, KeyError, OSError, TypeError, subprocess.CalledProcessError):
+        # No raw scanner data, subprocess output or configuration in CI logs.
+        sys.exit("Candidate inspection incomplete; no successful receipt.")

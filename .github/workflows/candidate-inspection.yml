@@ -1,0 +1,78 @@
+name: Inspect TillWeave candidate metadata
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact reviewed main commit (40 lowercase hexadecimal characters)
+        required: true
+        type: string
+      version:
+        description: Intended version (vMAJOR.MINOR.PATCH; inspection only)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tillweave-candidate-inspection
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.repository == 'WangJinyangX/TillWeave' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPECTED_SOURCE: ${{ inputs.source_commit }}
+      INTENDED_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require reviewed main checkout
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INTENDED_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$EXPECTED_SOURCE" = "$GITHUB_SHA"
+          test "$EXPECTED_SOURCE" = "$(git rev-parse HEAD)"
+          test "$(git ls-remote --heads origin main)" = "$(printf '%s\trefs/heads/main' "$EXPECTED_SOURCE")"
+          test -z "$(git status --porcelain)"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: api/target/maven-dependencies
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
+      - name: Build using the existing runtime recipes
+        run: |
+          set -euo pipefail
+          mkdir -p api/target/maven-dependencies
+          docker build --progress=plain --build-context mavenrepo=api/target/maven-dependencies -f api/Dockerfile.test api
+          for component in api web worker agent; do
+            docker build --platform linux/amd64 \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$EXPECTED_SOURCE" \
+              --label "org.opencontainers.image.version=$INTENDED_VERSION" \
+              -t "tillweave-inspection-$component:sha-$EXPECTED_SOURCE" "$component"
+          done
+      - name: Install the verified scanner and inspect exact images
+        run: |
+          set -euo pipefail
+          temp="$RUNNER_TEMP/tillweave-inspection"
+          mkdir "$temp" "$temp/tracked"
+          git archive "$EXPECTED_SOURCE" | tar -x -C "$temp/tracked"
+          curl --fail --location --silent --show-error \
+            'https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz' \
+            -o "$temp/trivy.tar.gz"
+          printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 "$temp/trivy.tar.gz" | sha256sum --check
+          tar -xzf "$temp/trivy.tar.gz" -C "$temp" trivy
+          python3 deploy/inspect_candidate.py "$temp/trivy" "$temp/tracked" "$temp/inspection.json"
+      - name: Upload only the non-promotable aggregate receipt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: candidate-inspection-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tillweave-inspection/inspection.json
+          if-no-files-found: error
+          retention-days: 7

@@ -70,7 +70,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      - run: python -m unittest demo.test_generate worker.test_quality db.test.test_check_candidate worker.test_wheel_sources
+      - run: python -m unittest demo.test_generate worker.test_quality db.test.test_check_candidate worker.test_wheel_sources deploy.test_inspect_candidate
       - name: Check private model service offline
         run: |
           image=$(docker build -q agent)
