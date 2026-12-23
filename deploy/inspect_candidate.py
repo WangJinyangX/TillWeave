@@ -176,14 +176,77 @@ REPORT_ERROR_CODES = {
     "Malformed scanner finding": "MALFORMED_FINDING",
 }
 DIAGNOSTIC_CODES = set(REPORT_ERROR_CODES.values()) | {
-    "SCANNER_EXECUTION", "MISSING_REPORT", "REPORT_READ", "REPORT_JSON", "UNCLASSIFIED_REPORT"
+    "SCANNER_EXECUTION", "MISSING_REPORT", "REPORT_READ", "REPORT_JSON", "UNCLASSIFIED_REPORT", "DATABASE_PREFLIGHT"
 }
 
 
-def scan_diagnostic(stage, code, exit_code, report=None, expected_target=None):
-    result = {"stage": stage if stage in (*COMPONENTS, "tracked-source") else "unknown-stage",
+# v0.77.0 pkg/log/handler.go writes a timestamp, FATAL level, message, and
+# nested error separated by tabs. Only classify its fixed error wrappers.
+FATAL_PREFIXES = (
+    ("run error: init error: DB error: Java DB error:", "JAVA_DATABASE"),
+    ("run error: init error: DB error:", "VULNERABILITY_DATABASE"),
+    ("flag bind error:", "FLAG_VALIDATION"),
+    ("flag error:", "FLAG_VALIDATION"),
+    ("unknown flag:", "FLAG_VALIDATION"),
+    ("run error: filesystem scan error:", "FILESYSTEM_SCAN"),
+    ("run error: image scan error:", "IMAGE_SCAN"),
+    ("run error: filter error:", "FILTER"),
+    ("run error: report error:", "REPORT_WRITE"),
+    ("pre run error:", "PRE_RUN"),
+    ("post run error:", "POST_RUN"),
+    ("run error: init error:", "INITIALIZATION"),
+)
+FATAL_CODES = {code for _, code in FATAL_PREFIXES} | {"UNCLASSIFIED_FATAL"}
+DB_PREFLIGHTS = (("vulnerability-db", "--download-db-only"),
+                 ("java-db", "--download-java-db-only"))
+
+
+def fatal_category(data):
+    # Tail only; strip ANSI color escapes, never log the untrusted message.
+    data = re.sub(rb"\x1b\[[0-9;]*m", b"", data)
+    for line in reversed(data.splitlines()):
+        match = re.fullmatch(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})\tFATAL\t(?:Fatal error|Error)\t(.*)", line)
+        if match:
+            message = match.group(1)
+            for prefix, code in FATAL_PREFIXES:
+                if message.startswith(prefix.encode("ascii")):
+                    return code
+            return "UNCLASSIFIED_FATAL"
+    return "UNCLASSIFIED_FATAL"
+
+
+def run_scanner(arguments):
+    # This file is private to the runner and automatically discarded. Only a
+    # bounded tail is classified; stdout and raw stderr are never published.
+    with tempfile.TemporaryFile() as stderr:
+        process = subprocess.run(arguments, stdout=subprocess.DEVNULL, stderr=stderr)
+        size = stderr.seek(0, os.SEEK_END)
+        stderr.seek(max(0, size - 65536))
+        category = fatal_category(stderr.read(65536))
+    return process.returncode, category
+
+
+def preflight_databases(scanner):
+    # Official DB-only commands are separate and use the same default cache
+    # and repository configuration as the subsequent unmodified scans.
+    for stage, flag in DB_PREFLIGHTS:
+        print("Candidate database preflight: " + stage, flush=True)
+        try:
+            exit_code, category = run_scanner([scanner, "fs", flag, "--no-progress"])
+        except OSError:
+            emit_scan_diagnostic(stage, "SCANNER_EXECUTION", None)
+            raise
+        if exit_code != 0:
+            emit_scan_diagnostic(stage, "DATABASE_PREFLIGHT", exit_code, fatal=category)
+            raise ValueError("Scanner database preflight failed")
+
+
+def scan_diagnostic(stage, code, exit_code, report=None, expected_target=None, fatal=None):
+    result = {"stage": stage if stage in (*COMPONENTS, "tracked-source", "vulnerability-db", "java-db") else "unknown-stage",
               "code": code if code in DIAGNOSTIC_CODES else "UNCLASSIFIED_REPORT",
               "exitCode": exit_code if type(exit_code) is int else None}
+    if fatal is not None:
+        result["fatalCategory"] = fatal if fatal in FATAL_CODES else "UNCLASSIFIED_FATAL"
     if isinstance(report, dict):
         trivy = report.get("Trivy")
         classes = {name: 0 for name in (*PACKAGE_TYPES, "secret", "config", "unknown")}
@@ -204,43 +267,42 @@ def scan_diagnostic(stage, code, exit_code, report=None, expected_target=None):
     return result
 
 
-def emit_scan_diagnostic(stage, code, exit_code, report=None, expected_target=None):
+def emit_scan_diagnostic(stage, code, exit_code, report=None, expected_target=None, fatal=None):
     print("Candidate inspection diagnostic: " +
-          json.dumps(scan_diagnostic(stage, code, exit_code, report, expected_target), sort_keys=True), flush=True)
+          json.dumps(scan_diagnostic(stage, code, exit_code, report, expected_target, fatal), sort_keys=True), flush=True)
 
 
 def scan(scanner, target_type, target, raw_path, identity=None, *, stage):
     scanners = "vuln,secret" if identity else "vuln,secret,misconfig"
     flags = ["--image-src", "docker"] if identity else ["--include-non-failures"]
     try:
-        process = subprocess.run(
+        exit_code, category = run_scanner(
             [scanner, target_type, *flags, "--no-progress", "--scanners", scanners,
              "--severity", "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL", "--ignorefile", os.devnull,
-             "--list-all-pkgs", "--exit-code", "1", "--format", "json", "-o", str(raw_path), target],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+             "--list-all-pkgs", "--exit-code", "1", "--format", "json", "-o", str(raw_path), target]
         )
     except OSError:
         emit_scan_diagnostic(stage, "SCANNER_EXECUTION", None)
         raise
     if not raw_path.is_file():
-        emit_scan_diagnostic(stage, "MISSING_REPORT", process.returncode)
+        emit_scan_diagnostic(stage, "MISSING_REPORT", exit_code, fatal=category)
         raise ValueError("Scanner did not produce a report")
     try:
         raw = raw_path.read_bytes()
     except OSError:
-        emit_scan_diagnostic(stage, "REPORT_READ", process.returncode)
+        emit_scan_diagnostic(stage, "REPORT_READ", exit_code, fatal=category)
         raise
     try:
         report = json.loads(raw)
     except (ValueError, UnicodeError):
-        emit_scan_diagnostic(stage, "REPORT_JSON", process.returncode)
+        emit_scan_diagnostic(stage, "REPORT_JSON", exit_code, fatal=category)
         raise
     try:
         return summarize_report(report, hashlib.sha256(raw).hexdigest(),
-                                process.returncode, target, identity)
+                                exit_code, target, identity)
     except (ValueError, KeyError, TypeError) as error:
         code = REPORT_ERROR_CODES.get(str(error), "UNCLASSIFIED_REPORT")
-        emit_scan_diagnostic(stage, code, process.returncode, report, target)
+        emit_scan_diagnostic(stage, code, exit_code, report, target, category)
         raise
 
 
@@ -261,6 +323,7 @@ def main(scanner, tracked, output):
     refs["db"] = database
     command("docker", "pull", "--platform", "linux/amd64", database)
     images = {name: inspect_image(ref, source, version, name == "db") for name, ref in refs.items()}
+    preflight_databases(scanner)
     scans = {}
     with tempfile.TemporaryDirectory(prefix="tillweave-candidate-") as private:
         raw_dir = Path(private)
