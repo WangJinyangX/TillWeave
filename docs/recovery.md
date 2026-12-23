@@ -1,5 +1,7 @@
 # 数据库升级与恢复
 
+本文命令对应当前根目录 `compose.yaml` 的源码布局。恢复旧版环境时先检出其正式标签，并使用该标签的恢复手册和 Compose 文件；不要把当前源码路径套用到已有的旧版挂载。
+
 以下命令适用于本仓库 PostgreSQL 18 的专用集群。上传原件、批次、事实、指标、权限和操作记录均在同一数据库中。仅恢复自己控制且来源已核实的备份。数据库归档可能包含可执行 SQL，校验和用于检测损坏，不能证明来源。[pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html) 和 [pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html) 说明了归档和恢复选项。
 
 ## 升级前
@@ -9,8 +11,8 @@
 3. 在仓库根目录从受限环境提供原有机密和新的备份目录名 `BACKUP_PATH`，执行以下命令。目录必须不存在。脚本要求无业务服务与其他数据库客户端。失败后保留现场，检查原因并改用新的目录。
 
 ```sh
-docker compose -f compose.yml -f compose.app.yml stop web
-docker compose -f compose.yml -f compose.app.yml stop api worker
+docker compose -f compose.yaml stop web
+docker compose -f compose.yaml stop api worker
 sh ops/database.sh backup "$BACKUP_PATH"
 ```
 
@@ -21,7 +23,7 @@ sh ops/database.sh backup "$BACKUP_PATH"
 使用旧版本的数据库和初始化文件。选择全新项目、独立端口和空卷，配置独立机密。核对目标项目与卷后只启动数据库。首次初始化会创建受限角色和空的 tw 模式。人工比对角色定义，不直接执行角色转储。恢复脚本要求不同项目、相同数据库大版本和未迁移的目标，以单事务恢复业务对象和授权，核对迁移历史。
 
 ```sh
-docker compose -f compose.yml -f compose.app.yml up -d --wait db
+docker compose -f compose.yaml up -d --wait db
 sh ops/database.sh restore "$BACKUP_PATH"
 ```
 

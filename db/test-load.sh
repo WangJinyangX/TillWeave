@@ -10,7 +10,7 @@ TW_DB_WORKER=$(openssl rand -hex 32)
 TW_DEMO_PASSWORD=$(openssl rand -hex 24)
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_DEMO_PASSWORD TW_WEB_PORT=0 COMPOSE_PROJECT_NAME=$project
 compose() {
-    docker compose -f compose.yml -f compose.app.yml -f db/test/app.yml "$@"
+    docker compose -f compose.yaml -f db/test/app.yml "$@"
 }
 trap 'compose down' EXIT
 docker info --format 'Docker {{.ServerVersion}} CPU {{.NCPU}} RAM {{.MemTotal}}'

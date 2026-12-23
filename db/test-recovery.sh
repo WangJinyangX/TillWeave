@@ -12,7 +12,7 @@ TW_DEMO_PASSWORD=$(openssl rand -hex 24)
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_DEMO_PASSWORD
 export COMPOSE_PROJECT_NAME=$source_project
 compose() {
-    docker compose -f compose.yml -f compose.app.yml -f db/test/app.yml "$@"
+    docker compose -f compose.yaml -f db/test/app.yml "$@"
 }
 sql() {
     compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d tillweave -c "$1"
