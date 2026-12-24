@@ -36,7 +36,7 @@ else
     set -- --network none
 fi
 test "$(cd .. && python -m deploy.prepare_db id)" = "$db_image"
-db=$(docker run --rm --pull never -d "$@" --tmpfs /var/lib/postgresql \
+db=$(docker run --rm --pull never -d "$@" --tmpfs /var/lib/postgresql:uid=70,gid=70,mode=0700 \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=tillweave \
     -e PGDATABASE=tillweave -v "$source_dir:/db:ro" \
     "$db_image" \

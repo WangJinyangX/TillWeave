@@ -18,6 +18,9 @@ class CandidateGuardTest(unittest.TestCase):
     def test_compose_tmpfs(self):
         self.assertTrue(self.check(self.live, {}, self.declared))
         self.assertTrue(self.check([], {DB_PATH: ""}, []))
+        self.assertTrue(self.check([], {DB_PATH: "uid=70,gid=70,mode=0700"}, []))
+        self.assertFalse(self.check([{"Type": "volume", "Destination": DB_PATH}],
+                                    {DB_PATH: "uid=70,gid=70,mode=0700"}, []))
 
     def test_no_mount_or_label(self):
         self.assertFalse(self.check([], {}, []))
