@@ -14,7 +14,7 @@ def sql(statement):
     deadline = candidate_deadline()
     options = {"timeout": remaining(deadline)} if deadline is not None else {}
     result = subprocess.run(["docker", "exec", os.environ["TW_TEST_DB"], "psql", "-XAtq",
-                             "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", statement],
+                             "-U", "postgres", "-d", "tillweave", "-v", "ON_ERROR_STOP=1", "-c", statement],
                             check=True, capture_output=True, text=True, **options)
     return result.stdout.strip()
 
