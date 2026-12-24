@@ -43,7 +43,7 @@ TillWeave 是面向多门店企业的经营分析应用。总部运营可以比�
 | 自动检查完整应用，结束后停止测试容器 | [运行 `sh db/test-app.sh`](CONTRIBUTING.md#验证完整应用) |
 | 自己登录并操作 | 按下方步骤启动，再选择合成演示或自行建账 |
 
-当前 `main` 的 [VERSION](VERSION) 为 1.1.0（未发布的工程迁移候选），API 构建版本和 Web 包及锁文件同步校验；Worker 与调查服务并非独立发布的语言包，使用共同源码提交和 OCI 版本标识。候选检查只接受与 VERSION 一致的版本，不能据此认定已经正式发布或通过最终验收。
+[VERSION](VERSION) 记录这份源码的应用版本，API 构建版本与 Web 包及锁文件同步校验；Worker 与调查服务使用共同源码提交和 OCI 版本标识。正式交付以 [GitHub Releases](https://github.com/WangJinyangX/TillWeave/releases) 中与该版本对应的标签、附件及校验值为准。尚无对应正式发行版时，请使用下方源码构建方式，不要混用其他版本的镜像。
 
 ### 准备独立环境
 
@@ -58,25 +58,27 @@ TillWeave 是面向多门店企业的经营分析应用。总部运营可以比�
 
 ### 使用预构建镜像
 
-当前正式发行版 v1.0.0 使用旧版部署入口。请始终解压同一正式标签的源码，而不是将历史附件混用于新的 main 源码。以下历史发行命令与该标签保持一致。
+在 [GitHub Releases](https://github.com/WangJinyangX/TillWeave/releases) 选择与 `VERSION` 一致的正式标签（例如 `VERSION` 是 `1.1.0`，则对应 `v1.1.0`）。若该版本还没有正式发行或附件尚不可用，请从源码构建。使用同一标签的源码归档，下载该版本的 `compose.release.yml`、`SHA256SUMS` 和 `container-manifest.json`，放到解压后的源码根目录。不要将旧附件与新源码混用。
 
-从[v1.0.0 发布页](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.0.0)获取同一版本的源码、`compose.release.yml` 和 `SHA256SUMS`，将后两个文件放到解压后的源码根目录。配置好上面的四个口令后执行以下命令。v1.0.0 附件使用迁移前的仓库地址，先校验原件，再生成只更新仓库前缀的本地副本，保留全部镜像摘要。保留 `TW_IMAGE_FILE`，以便演示安装也使用同版 Worker。
+预构建的四个应用镜像使用发行版本固定的 GHCR 摘要；默认只拉取 API、Web、Worker，可选 Agent 单独拉取。数据库由同版源码中的固定 PostgreSQL 配方在本机显式构建，迁移服务使用同一数据库镜像，不另行从 GHCR 拉取数据库。先从该版 Release 对应的 Git 提交确认完整 40 位提交 SHA，将其导出为环境变量 `TW_DB_SOURCE_REVISION`，并准备上一节所述的四个口令；下面以 Git Bash 或其他 POSIX shell 执行。若校验、拉取、数据库构建或启动失败，不继续执行后续步骤。
 
 ```sh
+export COMPOSE_PROJECT_NAME=tillweave-app-dev TW_IMAGE_FILE=compose.release.yml
+export TW_DB_SOURCE_VERSION="v$(cat VERSION)"
+unset TW_DB_VERIFIED_REF
+: "${TW_DB_SOURCE_REVISION:?请先导出正式版本的源码提交 SHA}" &&
 grep '  compose\.release\.yml$' SHA256SUMS | sha256sum -c - &&
-  sed 's|ghcr\.io/w205614/|ghcr.io/wangjinyangx/|g' compose.release.yml > compose.local.yml
-export COMPOSE_PROJECT_NAME=tillweave-app-dev TW_IMAGE_FILE=compose.local.yml
-docker compose -f compose.yml -f compose.app.yml -f "$TW_IMAGE_FILE" pull
-docker compose -f compose.yml -f compose.app.yml -f "$TW_IMAGE_FILE" up -d --no-build --wait
-docker compose -f compose.yml -f compose.app.yml -f "$TW_IMAGE_FILE" ps -a
+  grep '  container-manifest\.json$' SHA256SUMS | sha256sum -c - &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" config -q &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" pull --policy always api web worker &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" build db &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" up -d --no-build --pull never --wait &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" ps -a
 ```
 
-可选调查服务需要另行配置模型密钥，见[只读调查](#可选的只读调查)。下载同一发布页的 `compose.agent.release.yml`，同样校验后生成本地副本。启用时在上述命令的子命令前追加 `-f compose.agent.yml -f compose.agent.local.yml`。
+保留 `TW_IMAGE_FILE`，空库演示也会使用同版 Worker。按发行附件中的镜像摘要、来源提交和版本核对获取结果。已启用调查服务时另使用同版的 `compose.agent.release.yml`，见[可选的只读调查](#可选的只读调查)。
 
-```sh
-grep '  compose\.agent\.release\.yml$' SHA256SUMS | sha256sum -c - &&
-  sed 's|ghcr\.io/w205614/|ghcr.io/wangjinyangx/|g' compose.agent.release.yml > compose.agent.local.yml
-```
+旧版 [v1.0.0](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.0.0) 属于历史部署布局，请阅读[该标签的 README](https://github.com/WangJinyangX/TillWeave/blob/v1.0.0/README.md)，使用其 Compose 文件和原始附件。旧附件仍包含账号更名前的镜像地址；先按该版校验原件，再以 `ghcr.io/wangjinyangx/` 替换 `ghcr.io/w205614/` 生成本地副本，不改变镜像摘要。不可把旧版 Compose 文件用于新版源码。
 
 ### 从源码构建
 
@@ -131,7 +133,10 @@ sh demo/install.sh
 仅在未导入演示的新环境执行一次。确认项目和数据库正确，在受控终端运行以下命令；镜像安装沿用该版本的启动 Compose 参数。按提示输入平台登录名、新口令和迁移角色口令。
 
 ```sh
-docker compose -f compose.yaml run --rm --no-deps api --init-platform
+# 源码构建后的初始化
+docker compose -f compose.yaml run --rm --no-deps --pull never api --init-platform
+# 若使用预构建镜像，改用对应发行覆盖文件（两条命令只选一条）
+# docker compose -f compose.yaml -f "$TW_IMAGE_FILE" run --rm --no-deps --pull never api --init-platform
 ```
 
 按[平台管理接口](docs/reference.md#平台管理)开通企业及首位管理员，再配置组织、授权成员并导入已结束时段的数据。平台身份不自动获得企业业务权限。
@@ -144,12 +149,22 @@ docker compose -f compose.yaml run --rm --no-deps api --init-platform
 - Python Agent 使用 `gpt-5.4-mini-2026-03-17`，基于脱敏事实调用覆盖、对比、商品贡献、交易和复盘工具。只支持预设问题。调查最多取证六次，限时 30 秒。
 - 两期不可比时先显示缺口。已发送的外部请求即使取消或遇到版本变化也可能产生费用。遇到版本冲突时，等补传完成后点击「刷新调查范围」，核对刷新后的门店、商品和时段，再决定是否重新提问。
 
-如需启用，先确认允许向外部模型提供脱敏事实并承担费用。另准备随机内部令牌 `TW_AGENT_TOKEN` 和 `TW_MODEL_KEY_FILE`，后者是仓库及构建上下文之外的受限密钥文件路径。用下面的命令启动，之后查看状态、日志和停止时也带上可选 Agent 覆盖文件。如果使用历史 v1.0.0 镜像，请使用上面对应标签源码中的 Compose 参数与同版调查镜像附件。
+如需启用，先确认允许向外部模型提供脱敏事实并承担费用。另准备随机内部令牌 `TW_AGENT_TOKEN` 和 `TW_MODEL_KEY_FILE`，后者是仓库及构建上下文之外的受限密钥文件路径。源码构建或预构建镜像二选一，之后查看状态、日志和停止时也带上相同的 Compose 文件组合。
 
 ```sh
 unset TW_DB_VERIFIED_REF
 docker compose -f compose.yaml -f deploy/compose/agent.yaml build &&
   docker compose -f compose.yaml -f deploy/compose/agent.yaml up -d --no-build --pull never --wait
+```
+
+如果已经按上面的预构建方式启动基础应用，下载相同发行版本的 `compose.agent.release.yml`，与同一 `SHA256SUMS` 校验，然后只拉取调查服务镜像并启动同版组合，不重建已取得的应用或数据库：
+
+```sh
+export TW_AGENT_IMAGE_FILE=compose.agent.release.yml
+grep '  compose\.agent\.release\.yml$' SHA256SUMS | sha256sum -c - &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" -f deploy/compose/agent.yaml -f "$TW_AGENT_IMAGE_FILE" config -q &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" -f deploy/compose/agent.yaml -f "$TW_AGENT_IMAGE_FILE" pull --policy always agent &&
+  docker compose -f compose.yaml -f "$TW_IMAGE_FILE" -f deploy/compose/agent.yaml -f "$TW_AGENT_IMAGE_FILE" up -d --no-build --pull never --wait
 ```
 
 调查服务的健康检查仅检查本地配置。实际模型验收和普通 CI 的模拟响应分开记录，见[调查服务](docs/reference.md#调查服务)与[合成数据模型验收](CONTRIBUTING.md#合成数据模型验收)。
