@@ -71,12 +71,13 @@ class CandidateTrialTest(unittest.TestCase):
         self.assertEqual(len({first.env[k] for k in ("TW_DB_ADMIN", "TW_DB_MIGRATE", "TW_DB_API", "TW_DB_WORKER")}), 4)
     def test_only_allowlisted_host_environment(self):
         supplied = {"PATH": "bin", "SystemRoot": "system", "TEMP": "tmp", "USERPROFILE": "home",
+                    "ProgramFiles": "windows-standard-apps", "ProgramData": "not-allowlisted",
                     "PGPASSWORD": "irrelevant", "OPENAI_API_KEY": "irrelevant", "GIT_ASKPASS": "irrelevant",
                     "HTTP_PROXY": "irrelevant", "DOCKER_HOST": "irrelevant", "PYTHONPATH": "irrelevant",
                     "TW_MODEL_KEY_FILE": "irrelevant"}
         self.assertEqual(candidate.host_environment(supplied),
                          {"PATH": "bin", "SystemRoot": "system", "TEMP": "tmp", "USERPROFILE": "home",
-                          "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+                          "ProgramFiles": "windows-standard-apps", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
 
     def test_deadline_and_independent_cleanup(self):
         trial = self.trial("matrix")
