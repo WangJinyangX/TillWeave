@@ -25,7 +25,7 @@ LOOPBACK = re.compile(r"127\.0\.0\.1:([1-9][0-9]{0,4})")
 # Do not propagate arbitrary user configuration or credentials into evaluation.
 OS_KEYS = ("PATH", "PATHEXT", "SystemRoot", "WINDIR", "SystemDrive", "COMSPEC",
            "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
-           "APPDATA", "LOCALAPPDATA")
+           "APPDATA", "LOCALAPPDATA", "ProgramFiles")
 EVALUATION_KEYS = ("TW_AGENT_ACCEPTANCE", "TW_BROWSER_PASS", "TW_API_ORIGIN",
                    "TW_TEST_DB", "TW_CANDIDATE_TRIAL_PROJECT", "TW_CANDIDATE_TRIAL_DEADLINE")
 
