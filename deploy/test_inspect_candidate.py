@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, mock_open, patch
 
-from deploy.inspect_candidate import (FIELDS, fatal_category, inspect_fields, main, postgres_ref, preflight_databases,
+from deploy.inspect_candidate import (FIELDS, fatal_category, inspect_fields, main, preflight_databases,
                                       scan, scan_diagnostic, scan_source, source_preflight, source_preflight_summary, summarize_report)
 
 SHA = "a" * 40
@@ -26,20 +26,18 @@ REPORT = {
 
 
 class InspectionTest(unittest.TestCase):
-    def test_exact_identity_and_external_pin(self):
+    def test_exact_identity_and_database_has_identical_gate(self):
         self.assertEqual(IMAGE["orderedDiffIds"], [LAYER])
         self.assertIn("{{json .ID}}", FIELDS)
         self.assertNotIn("{{json .Id}}", FIELDS)
         self.assertNotIn("repoDigests", IMAGE)
-        db = "postgres@" + DIGEST
-        self.assertEqual(postgres_ref("x-postgres: &postgres " + db + "\n"), db)
-        external = inspect_fields({**RAW, "repoDigests": ["docker.io/library/" + db]},
-                                  db, SHA, "v1.1.0", external=True)
-        self.assertEqual(external["externalSource"], "official-postgres")
-        with self.assertRaises(ValueError):
-            inspect_fields(RAW, db, SHA, "v1.1.0", external=True)
-        with self.assertRaises(ValueError):
-            postgres_ref("x-postgres: &postgres postgres:latest")
+        db = f"tillweave-inspection-db:sha-{SHA}"
+        actual = inspect_fields(RAW, db, SHA, "v1.1.0")
+        self.assertEqual(actual, {**IMAGE, "ref": db})
+        # An upstream digest alone or stale project label cannot authorize the local derivative.
+        for changed in ({"source": None, "revision": None, "version": None}, {"revision": "b"*40}, {"version": "v1.0.0"}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                inspect_fields({**RAW, "repoDigests": ["postgres@" + DIGEST], **changed}, db, SHA, "v1.1.0")
 
     def test_reject_wrong_identity(self):
         for key, value in (("revision", "d" * 40), ("source", "unrelated"), ("layers", []),
@@ -301,7 +299,6 @@ class InspectionTest(unittest.TestCase):
                 patch("deploy.inspect_candidate.inspect_image", return_value=IMAGE) as inspect, \
                 patch("deploy.inspect_candidate.scan", return_value=clear) as images, \
                 patch("deploy.inspect_candidate.tempfile.TemporaryDirectory") as directory, \
-                patch("deploy.inspect_candidate.Path.read_text", return_value="x-postgres: &postgres postgres@" + DIGEST), \
                 patch("deploy.inspect_candidate.Path.open", output):
             directory.return_value.__enter__.return_value = "private-fixture"
             self.assertEqual(source_preflight("scanner", "tracked"), 0)
@@ -312,6 +309,8 @@ class InspectionTest(unittest.TestCase):
             self.assertEqual(databases.call_count, 2)
             self.assertEqual([c.kwargs["stage"] for c in images.call_args_list], ["api", "web", "worker", "agent", "db"])
             self.assertEqual(inspect.call_count, 15)
+            command.assert_not_called()  # all five candidates already built; no external substitute pull
+            self.assertEqual(inspect.call_args_list[4].args, (f"tillweave-inspection-db:sha-{SHA}", SHA, "v1.1.0"))
             output.assert_called_once_with("x", encoding="utf-8")
             receipt = json.loads("".join(c.args[0] for c in output().write.call_args_list))
             self.assertEqual(receipt["scans"]["tracked-source"], findings)
@@ -325,6 +324,7 @@ class InspectionTest(unittest.TestCase):
             'sha256sum --check',
             'python3 deploy/inspect_candidate.py --source-preflight "$temp/trivy" "$temp/tracked"',
             'for component in api web worker agent; do',
+            '-t "tillweave-inspection-db:sha-$EXPECTED_SOURCE" deploy/docker/postgres',
             'python3 deploy/inspect_candidate.py "$temp/trivy" "$temp/tracked" "$temp/inspection.json"',
             'path: ${{ runner.temp }}/tillweave-inspection-final/inspection.json',
         ]

@@ -104,7 +104,16 @@ API 与 Web 最终镜像在固定的 Alpine 基础镜像上安装指定版本的
 
 ### 精确候选整栈验收
 
-默认 `sh db/test-app.sh` 仍从源码构建。仅当四个应用与数据库候选已经在隔离验收主机上构建或获取并记录真实镜像 ID 时，才可使用无构建、无拉取模式：提供 `TW_CANDIDATE_MANIFEST`（JSON 的 `images` 中包含 `api`、`web`、`worker`、`agent`、`db`，每项为真实 `ref` 和 `id`），以及 `TW_IMAGE_FILE`（基础服务镜像覆盖入口）和 `TW_AGENT_IMAGE_FILE`（Agent 镜像覆盖入口）。覆盖配置应将所有服务的 `build` 置空并声明 `pull_policy: never`，数据库和迁移共用同一数据库镜像。运行 `sh db/test-app.sh` 时核对基础配置与候选配置仅有镜像字段差异，确认随机测试项目无任何既有容器、卷和网络才进入启动与清理；核对实际本地镜像及各长期服务和迁移容器身份，拒绝缺失或不一致的镜像。不会重新构建、拉取或发布。演示初始化复用同一基础覆盖并在一次性 Worker 运行前后核对本地引用；`--rm` 流程不保留一次性容器身份。该流程仍使用随机合成项目，不能代替真实模型、来源材料及发布拉取验收。使用同一已验证的 `TW_CANDIDATE_MANIFEST` 和 `TW_IMAGE_FILE` 可执行 `sh db/test-load.sh` 与 `sh db/test-recovery.sh`，两者保持默认源码路径不变；负载逐一检查两个 Worker 及其他单实例容器，恢复在两个独占项目中检查实际数据库镜像身份、临时库迁移和一次性 Worker 的本地引用。一次性 `--rm` 容器仍不保留独立身份。
+源码模式的数据库测试必须先使用官方固定 Trivy 0.77.0 准备同一实际镜像及全级漏洞/秘密扫描私有收据。选新收据路径，允许官方扫描器正常更新其数据库，不关闭检查。一次准备可在同一机器和相同配方下复用给多个测试；脚本重核本地标签、真实镜像 ID/层及实际数据库容器，不会重复构建 DB 或代用其他镜像。普通用户启动步骤与正式候选无构建/无拉取验收另有独立入口。
+
+```sh
+mkdir -p .local
+export TW_DB_VERIFICATION=".local/db-verification-$(openssl rand -hex 8).json"
+python -m deploy.prepare_db prepare trivy "$TW_DB_VERIFICATION" &&
+  sh db/test.sh
+```
+
+收据包含同一配方摘要和限定扫描结果，不包含原始扫描报告。PowerShell 可将收据绝对路径设置为 `$env:TW_DB_VERIFICATION` 后运行相同 Python 命令；若 `$LASTEXITCODE -ne 0` 即停止，测试仍用 Git Bash。源码模式的 `sh db/test-app.sh`、`sh db/test-compose.sh`、`sh db/test-load.sh` 和 `sh db/test-recovery.sh` 使用此收据；应用按需构建，所有数据库测试只使用已扫描制品。仅当四个应用与数据库候选已经在隔离验收主机上构建或获取并记录真实镜像 ID 时，才可使用无构建、无拉取模式：提供 `TW_CANDIDATE_MANIFEST`（JSON 的 `images` 中包含 `api`、`web`、`worker`、`agent`、`db`，每项为真实 `ref` 和 `id`），以及 `TW_IMAGE_FILE`（基础服务镜像覆盖入口）和 `TW_AGENT_IMAGE_FILE`（Agent 镜像覆盖入口）。覆盖配置应将所有服务的 `build` 置空并声明 `pull_policy: never`，数据库和迁移共用同一数据库镜像。运行 `sh db/test-app.sh` 时核对基础配置与候选配置仅有镜像字段差异，确认随机测试项目无任何既有容器、卷和网络才进入启动与清理；核对实际本地镜像及各长期服务和迁移容器身份，拒绝缺失或不一致的镜像。不会重新构建、拉取或发布。演示初始化复用同一基础覆盖并在一次性 Worker 运行前后核对本地引用；`--rm` 流程不保留一次性容器身份。该流程仍使用随机合成项目，不能代替真实模型、来源材料及发布拉取验收。使用同一已验证的 `TW_CANDIDATE_MANIFEST` 和 `TW_IMAGE_FILE` 可执行 `sh db/test-load.sh` 与 `sh db/test-recovery.sh`，两者保持默认源码路径不变；负载逐一检查两个 Worker 及其他单实例容器，恢复在两个独占项目中检查实际数据库镜像身份、临时库迁移和一次性 Worker 的本地引用。一次性 `--rm` 容器仍不保留独立身份。
 
 ### 精确候选真实模型验收（独立入口）
 

@@ -1,0 +1,17 @@
+name: Prepare and verify local database
+description: Build only the shared database recipe and bind the full scan to its actual runner-local image.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        temp=$(mktemp -d "$RUNNER_TEMP/tillweave-db-XXXXXX")
+        curl --fail --location --silent --show-error \
+          'https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz' \
+          -o "$temp/trivy.tar.gz"
+        printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 "$temp/trivy.tar.gz" | sha256sum --check
+        tar -xzf "$temp/trivy.tar.gz" -C "$temp" trivy
+        receipt="$temp/database-verification.json"
+        python -m deploy.prepare_db prepare "$temp/trivy" "$receipt"
+        printf 'TW_DB_VERIFICATION=%s\n' "$receipt" >> "$GITHUB_ENV"

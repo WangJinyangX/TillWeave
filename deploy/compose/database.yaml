@@ -1,10 +1,18 @@
 name: tillweave-dev
 
-x-postgres: &postgres postgres@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+x-postgres: &postgres ${TW_DB_VERIFIED_REF:-tillweave-postgres:18.7-alpine3.25-maintenance.1}
 
 services:
   db:
     image: *postgres
+    pull_policy: never
+    build:
+      context: ../../deploy/docker/postgres
+      dockerfile: Dockerfile
+      labels:
+        org.opencontainers.image.source: https://github.com/WangJinyangX/TillWeave
+        org.opencontainers.image.revision: ${TW_DB_SOURCE_REVISION:-unrecorded}
+        org.opencontainers.image.version: ${TW_DB_SOURCE_VERSION:-unrecorded}
     environment:
       POSTGRES_DB: tillweave
       POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
@@ -21,6 +29,7 @@ services:
 
   migrate:
     image: *postgres
+    pull_policy: never
     depends_on:
       db:
         condition: service_healthy

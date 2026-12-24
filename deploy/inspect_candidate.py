@@ -35,32 +35,17 @@ CONFIG_TYPES = set("json yaml dockerfile terraform terraformplan terraformplan-s
                    "kubernetes helm cloud azure-arm ansible".split())
 
 
-def postgres_ref(text):
-    matches = re.findall(r"^x-postgres: &postgres (postgres@sha256:[0-9a-f]{64})$", text, re.M)
-    if len(matches) != 1:
-        raise ValueError("Expected one exact external database image")
-    return matches[0]
-
-
-def inspect_fields(raw, ref, source, version, external=False):
+def inspect_fields(raw, ref, source, version):
     if (raw.get("os") != "linux" or raw.get("architecture") != "amd64"
             or not isinstance(raw.get("id"), str) or not DIGEST.fullmatch(raw["id"])
             or not isinstance(raw.get("layers"), list) or not raw["layers"]
             or not all(isinstance(layer, str) and DIGEST.fullmatch(layer) for layer in raw["layers"])):
         raise ValueError("Missing candidate platform or image identity")
     identity = {"ref": ref, "id": raw["id"], "orderedDiffIds": raw["layers"]}
-    if external:
-        repos = raw.get("repoDigests")
-        if not isinstance(repos, list) or not any(
-                name + ref.removeprefix("postgres") in repos
-                for name in ("postgres", "docker.io/library/postgres", "library/postgres")):
-            raise ValueError("External database digest mismatch")
-        identity["externalSource"] = "official-postgres"
-    else:
-        if (raw.get("source"), raw.get("revision"), raw.get("version")) != (SOURCE_URL, source, version):
-            raise ValueError("Unexpected application image labels")
-        identity["source"] = source
-        identity["intendedVersion"] = version
+    if (raw.get("source"), raw.get("revision"), raw.get("version")) != (SOURCE_URL, source, version):
+        raise ValueError("Unexpected project image labels")
+    identity["source"] = source
+    identity["intendedVersion"] = version
     return identity
 
 
@@ -151,9 +136,9 @@ def command(*args):
     return subprocess.run(args, check=True, capture_output=True).stdout
 
 
-def inspect_image(ref, source, version, external=False):
+def inspect_image(ref, source, version):
     raw = json.loads(command("docker", "image", "inspect", "--format", FIELDS, ref))
-    return inspect_fields(raw, ref, source, version, external)
+    return inspect_fields(raw, ref, source, version)
 
 
 # Error categories are intentionally static. Never render the scanner's raw
@@ -358,12 +343,9 @@ def source_preflight(scanner, tracked):
 def main(scanner, tracked, output):
     source, version, run, attempt = context()
     tracked = str(Path(tracked).resolve())
-    database = postgres_ref((Path(tracked) / "deploy/compose/database.yaml").read_text(encoding="utf-8"))
     refs = {component: f"tillweave-inspection-{component}:sha-{source}"
-            for component in COMPONENTS if component != "db"}
-    refs["db"] = database
-    command("docker", "pull", "--platform", "linux/amd64", database)
-    images = {name: inspect_image(ref, source, version, name == "db") for name, ref in refs.items()}
+            for component in COMPONENTS}
+    images = {name: inspect_image(ref, source, version) for name, ref in refs.items()}
     preflight_databases(scanner)
     scans = {"tracked-source": scan_source(scanner, tracked)}
     with tempfile.TemporaryDirectory(prefix="tillweave-candidate-") as private:
@@ -371,9 +353,9 @@ def main(scanner, tracked, output):
         for name, ref in refs.items():
             print(f"Inspecting {name}", flush=True)
             scans[name] = scan(scanner, "image", ref, raw_dir / f"{name}.json", images[name], stage=name)
-            if inspect_image(ref, source, version, name == "db") != images[name]:
+            if inspect_image(ref, source, version) != images[name]:
                 raise ValueError("Candidate image changed during scan")
-    if images != {name: inspect_image(ref, source, version, name == "db") for name, ref in refs.items()}:
+    if images != {name: inspect_image(ref, source, version) for name, ref in refs.items()}:
         raise ValueError("Candidate image identity changed")
     receipt = {"schemaVersion": 1, "source": source, "intendedVersion": version,
                "runId": run, "runAttempt": attempt, "platform": "linux/amd64",

@@ -11,6 +11,10 @@ TW_DB_WORKER=$(openssl rand -hex 32)
 TW_DEMO_PASSWORD=$(openssl rand -hex 24)
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_DEMO_PASSWORD
 export COMPOSE_PROJECT_NAME=$source_project
+if [ -z "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    TW_DB_VERIFIED_REF=$(python -m deploy.prepare_db ref)
+    export TW_DB_VERIFIED_REF
+fi
 compose() {
     if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
         if [ "${1:-}" = run ]; then
@@ -19,6 +23,10 @@ compose() {
             set -- run --pull never "$@"
         fi
         set -- -f "${TW_IMAGE_FILE:?Set the candidate image overlay}" "$@"
+    elif [ "${1:-}" = run ]; then
+        test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
+        shift
+        set -- run --pull never "$@"
     fi
     docker compose -f compose.yaml -f db/test/app.yml "$@"
 }
@@ -31,7 +39,9 @@ start_database() {
         compose up -d --no-build --pull never --wait db
         verify_candidate_db
     else
-        compose up -d --wait db
+        test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
+        compose up -d --no-build --pull never --wait db
+        python -m deploy.prepare_db containers "$(compose ps -aq db)"
     fi
 }
 sql() {
