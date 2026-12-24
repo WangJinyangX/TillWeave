@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -161,14 +162,14 @@ class CandidateTrialTest(unittest.TestCase):
                             client.event_hooks["request"][0](request)
     def transitions_fixture(self):
         from agent.evaluation import candidate_guard
-        spec = importlib.util.spec_from_file_location("acceptance_fixture", candidate.ROOT/"agent/evaluation/acceptance.py")
-        acceptance = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {"candidate_guard": candidate_guard}):
-            spec.loader.exec_module(acceptance)
-            spec = importlib.util.spec_from_file_location("transitions_fixture", candidate.ROOT/"agent/evaluation/transitions.py")
-            transitions = importlib.util.module_from_spec(spec)
-            with patch.dict(sys.modules, {"acceptance": acceptance}):
-                spec.loader.exec_module(transitions)
+        # These SQL-only contracts must not import the HTTP model client. The
+        # actual transition integration is exercised by the synthetic acceptance.
+        acceptance = SimpleNamespace(FIRST="fixture-first", SECOND="fixture-second",
+                                     Session=None, verify=None, wait_for_api=None)
+        spec = importlib.util.spec_from_file_location("transitions_fixture", candidate.ROOT/"agent/evaluation/transitions.py")
+        transitions = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"acceptance": acceptance, "candidate_guard": candidate_guard}):
+            spec.loader.exec_module(transitions)
         return transitions
 
     def test_transition_sql_old_default(self):
@@ -177,7 +178,7 @@ class CandidateTrialTest(unittest.TestCase):
             run.return_value.stdout = "fixture\n"
             self.assertEqual(transitions.sql("select 1"), "fixture")
             run.assert_called_once_with(["docker","exec","synthetic-id","psql","-XAtq","-U","postgres",
-                                         "-v","ON_ERROR_STOP=1","-c","select 1"],
+                                         "-d","tillweave","-v","ON_ERROR_STOP=1","-c","select 1"],
                                         check=True,capture_output=True,text=True)
 
     def test_transition_sql_candidate_deadline(self):
@@ -187,7 +188,9 @@ class CandidateTrialTest(unittest.TestCase):
                 patch.object(subprocess,"run") as run:
             run.return_value.stdout = "fixture"
             self.assertEqual(transitions.sql("select 1"), "fixture")
-            self.assertEqual(run.call_args.kwargs["timeout"], 2.5)
+            run.assert_called_once_with(["docker","exec","synthetic-id","psql","-XAtq","-U","postgres",
+                                         "-d","tillweave","-v","ON_ERROR_STOP=1","-c","select 1"],
+                                        check=True,capture_output=True,text=True,timeout=2.5)
 
     def test_transition_sql_expired_before_subprocess(self):
         transitions = self.transitions_fixture()
