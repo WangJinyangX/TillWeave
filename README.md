@@ -206,6 +206,12 @@ docker compose -f compose.yaml stop
 - **再次启动或升级**　停止不会删除数据卷。再次启动沿用原项目名、Compose 文件与数据库口令，重新执行启动命令。修改环境变量不会重设已有角色口令。升级前先停止写入、验证备份并阅读[恢复手册](docs/recovery.md)。
 - **验证边界**　本机验证使用 Docker Desktop 的 Linux amd64 容器和合成数据。窄屏截图来自 Chromium 模拟视口。真人使用效果、真机访问与生产容量仍未验证。
 
+## 版本与验收
+
+当前正式版本为 [v1.1.0](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.0)。本版完成工程目录、服务部署、源码职责、可复验交付和模型验收的整理。四个应用镜像采用固定摘要，数据库继续由同版源码固定配方在本地构建。
+
+详细的构建与安全检查、公开全新安装、合成业务、真实模型分段结果、旧库恢复和未验证范围，见[发布验收](docs/release-acceptance.md)。
+
 ## 开发与参与
 
 [业务规则与接口](docs/reference.md) · [贡献与测试](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [第三方组件](THIRD_PARTY_NOTICES.md) · [MIT 许可](LICENSE)
