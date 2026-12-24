@@ -51,9 +51,10 @@ jobs:
       - name: Collect downloaded Maven dependencies
         if: github.event_name == 'push' && steps.maven.outputs.cache-hit != 'true'
         run: |
-          docker run --rm --network none --entrypoint sh \
-            -v "$PWD/api/target/maven-dependencies:/out" "$(cat api/target/test-image-id-api)" \
-            -ec 'cp -R /repo/. /out/'
+          set -eu
+          container=$(docker create --network none "$(cat api/target/test-image-id-api)")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/repo/." api/target/maven-dependencies/
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && steps.maven.outputs.cache-hit != 'true'
         with:

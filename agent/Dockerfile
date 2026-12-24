@@ -6,4 +6,5 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check --require-h
 COPY service.py agent/service.py
 USER 10001
 ENV PYTHONDONTWRITEBYTECODE=1
+HEALTHCHECK --interval=15s --timeout=5s --retries=4 CMD ["python", "-c", "import httpx; response = httpx.get('http://127.0.0.1:8000/health'); response.raise_for_status(); assert response.json()['ready']"]
 ENTRYPOINT ["python", "-m", "uvicorn", "agent.service:service", "--factory", "--host", "0.0.0.0", "--no-access-log"]

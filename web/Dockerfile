@@ -11,4 +11,5 @@ RUN apk add --no-cache --upgrade busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/dist /srv
 USER nginx
+HEALTHCHECK --interval=5s --timeout=3s --retries=12 CMD wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1
 ENTRYPOINT ["nginx", "-g", "daemon off;"]
