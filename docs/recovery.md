@@ -23,9 +23,13 @@ sh ops/database.sh backup "$BACKUP_PATH"
 使用旧版本的数据库和初始化文件。选择全新项目、独立端口和空卷，配置独立机密。核对目标项目与卷后只启动数据库。首次初始化会创建受限角色和空的 tw 模式。人工比对角色定义，不直接执行角色转储。恢复脚本要求不同项目、相同数据库大版本和未迁移的目标，以单事务恢复业务对象和授权，核对迁移历史。
 
 ```sh
-docker compose -f compose.yaml up -d --wait db
-sh ops/database.sh restore "$BACKUP_PATH"
+unset TW_DB_VERIFIED_REF
+docker compose -f compose.yaml build db &&
+  docker compose -f compose.yaml up -d --no-build --pull never --wait db &&
+  sh ops/database.sh restore "$BACKUP_PATH"
 ```
+
+若使用 PowerShell，构建、启动和恢复每步后检查 `$LASTEXITCODE`，构建失败必须停止，不得从旧本地标签恢复；源码脚本仍需 POSIX shell（Windows 可用 Git Bash）。
 
 先核对账户、门店权限、原始内容、两期指标、处理历史和审计，再用候选迁移服务执行升级。确认迁移历史及摘要、权限隔离、登录、采集与重算、同店差额和导出。演练遇到迁移失败要验证事务回滚且业务服务保持停止。使用 `sh db/test-recovery.sh` 在临时集群验证 021 到当前版本的恢复、故障与重试，保留合成备份。
 

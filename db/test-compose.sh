@@ -12,21 +12,32 @@ compose() {
 sql() {
     compose exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d tillweave -Atc "$1"
 }
-trap 'compose down' EXIT
+TW_DB_VERIFIED_REF=$(python -m deploy.prepare_db ref)
+export TW_DB_VERIFIED_REF
+verify_db() {
+    test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
+    python -m deploy.prepare_db containers "$(compose ps -aq db)" "$(compose ps -aq migrate)" "$(compose ps -aq probe)"
+}
 compose config -q
-compose up -d
+trap 'compose down' EXIT
+compose up -d --no-build --pull never
+verify_db
 test "$(docker wait "$(compose ps -aq probe)")" = 0
 test "$(compose logs --no-log-prefix probe)" = ready
 sql "INSERT INTO tw.tenant(name) VALUES ('restart marker')"
 compose down
-compose up -d
+test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
+compose up -d --no-build --pull never
+verify_db
 test "$(sql "SELECT name FROM tw.tenant")" = 'restart marker'
 test "$(sql "SELECT count(*) FROM tw.migration")" = "$(ls db/migrations/*.sql | wc -l | tr -d ' ')"
 compose down
-if compose -f db/test/drift.yml up -d; then
+test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
+if compose -f db/test/drift.yml up -d --no-build --pull never; then
     echo 'Drift did not block startup' >&2
     exit 1
 fi
+verify_db
 compose logs migrate | grep 'Changed migration: migrations/001_organization.sql'
 test "$(docker inspect -f '{{.State.Status}}' "$(compose ps -aq probe)")" = created
 test "$(sql "SELECT name FROM tw.tenant")" = 'restart marker'

@@ -1,8 +1,8 @@
 services:
   db:
+    tmpfs:
+      - /var/lib/postgresql:uid=70,gid=70,mode=0700
     volumes: !override
-      - type: tmpfs
-        target: /var/lib/postgresql
       - ./db/bootstrap.sql:/docker-entrypoint-initdb.d/01-bootstrap.sql:ro
       - ./db/init-password.sh:/docker-entrypoint-initdb.d/02-password.sh:ro
       - ./db/init-application.sh:/docker-entrypoint-initdb.d/03-application.sh:ro

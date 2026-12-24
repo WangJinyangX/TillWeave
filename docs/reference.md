@@ -390,11 +390,13 @@ GET `/stale-windows?store={uuid}&page=0` 分页列出本店当前待重算的全
 仅用于独立开发项目。不要复用完整栈的项目名或卷。先选择一个新的 `COMPOSE_PROJECT_NAME`，在 shell 中从本机机密管理器提供不同的单行随机值 `TW_DB_ADMIN` 与 `TW_DB_MIGRATE`，同一卷始终使用首次初始化时的值。Compose 以机密文件提供给服务，迁移服务只读取自己的机密。数据库不映射宿主端口。
 
 ```sh
-docker compose config -q
-docker compose up -d db
-docker compose run --rm migrate
-docker compose ps
-docker compose stop
+unset TW_DB_VERIFIED_REF
+docker compose config -q &&
+  docker compose build db &&
+  docker compose up -d --no-build --pull never db &&
+  docker compose run --rm --pull never migrate &&
+  docker compose ps &&
+  docker compose stop
 ```
 
 仅在迁移退出码为 0 时继续。若失败，请检查迁移输出和数据库日志，保留原卷。更改环境变量不会更改已有库的密码。此配置仅启动开发数据库，未启用业务角色的网络认证。

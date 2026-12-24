@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
 source_dir=$(pwd -W 2>/dev/null || pwd)
+db_image=$(cd .. && python -m deploy.prepare_db id)
 if [ "${1:-}" = worker ]; then
     image=$(docker build -q -f ../worker/Dockerfile.test ../worker)
 elif [ "${1:-}" = api ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
@@ -34,12 +35,14 @@ if [ "$mode" = web ]; then
 else
     set -- --network none
 fi
-db=$(docker run --rm -d "$@" --tmpfs /var/lib/postgresql \
+test "$(cd .. && python -m deploy.prepare_db id)" = "$db_image"
+db=$(docker run --rm --pull never -d "$@" --tmpfs /var/lib/postgresql:uid=70,gid=70,mode=0700 \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=tillweave \
     -e PGDATABASE=tillweave -v "$source_dir:/db:ro" \
-    postgres@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58 \
+    "$db_image" \
     -c listen_addresses=127.0.0.1)
 trap 'docker stop -t 5 "$db" >/dev/null' EXIT
+(cd .. && python -m deploy.prepare_db containers "$db")
 docker exec "$db" sh -ec '
     for i in $(seq 1 60); do
         if pg_isready -h 127.0.0.1 -U postgres -q; then break; fi

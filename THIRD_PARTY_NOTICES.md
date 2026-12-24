@@ -29,6 +29,6 @@ TillWeave 自有源码按 [MIT](LICENSE) 许可提供。外部包和镜像保留
 
 ## 容器和分发
 
-基础镜像及其摘要见 [Compose 数据库定义](deploy/compose/database.yaml) 和各服务的 Dockerfile（[API](api/Dockerfile)、[Web](web/Dockerfile)、[Worker](worker/Dockerfile)、[调查服务](agent/Dockerfile)）。构建工具、操作系统包、JRE、Python、Nginx、PostgreSQL 及其辅助程序各有独立的许可和源码来源。数据库镜像包含 gosu 等组件。
+基础镜像与摘要见各应用 Dockerfile（[API](api/Dockerfile)、[Web](web/Dockerfile)、[Worker](worker/Dockerfile)、[调查服务](agent/Dockerfile)）及 [PostgreSQL 本地构建配方](deploy/docker/postgres/Dockerfile)、[固定公开构建输入](deploy/docker/postgres/inputs.lock.tsv)。[数据库定义](deploy/compose/database.yaml)中的数据库和迁移服务共享一份本地构建镜像；本项目不将其作为第五个 GHCR 应用镜像分发。配方复用同一维护者的 [ManuLattice](https://github.com/WangJinyangX/ManuLattice) 维护资源，保留配方来源标识及 [原组件许可材料](deploy/docker/postgres/licenses/)；实际应用源码、镜像来源和业务数据分别独立。构建工具、操作系统包、JRE、Python、Nginx、PostgreSQL 和 gosu 等组件各有独立的许可和源码来源。
 
 分发镜像前，按目标架构和最终摘要复核软件清单、许可证全文、版权和 NOTICE，以及需要随附或提供的对应源码和获取方式。此处的索引仅描述源码仓库与构建方式。

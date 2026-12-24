@@ -10,6 +10,10 @@ TW_AGENT_TOKEN=$(openssl rand -hex 32)
 # An inert fixture exercises file mounting without calling the provider.
 TW_MODEL_KEY_FILE=./LICENSE
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_AGENT_TOKEN TW_MODEL_KEY_FILE TW_WEB_PORT=0
+if [ -z "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    TW_DB_VERIFIED_REF=$(python -m deploy.prepare_db ref)
+    export TW_DB_VERIFIED_REF
+fi
 compose() {
     if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
         set -- -f "${TW_IMAGE_FILE:?Set the candidate image overlay}" \
@@ -38,7 +42,10 @@ if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     compose up --no-build --pull never -d --wait --wait-timeout 180
     verify_candidate_containers
 else
-    compose up --build -d --wait --wait-timeout 180
+    compose build api worker web agent
+    test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
+    compose up --no-build --pull never -d --wait --wait-timeout 180
+    python -m deploy.prepare_db containers "$(compose ps -aq db)" "$(compose ps -aq migrate)"
 fi
 url=http://$(compose port web 8080)
 curl -fsS "$url/" | grep -q TillWeave

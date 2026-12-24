@@ -78,6 +78,11 @@ jobs:
               --label "org.opencontainers.image.version=$INTENDED_VERSION" \
               -t "tillweave-inspection-$component:sha-$EXPECTED_SOURCE" "$component"
           done
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$EXPECTED_SOURCE" \
+            --label "org.opencontainers.image.version=$INTENDED_VERSION" \
+            -t "tillweave-inspection-db:sha-$EXPECTED_SOURCE" deploy/docker/postgres
       - name: Inspect exact images and tracked source again
         env:
           MAVEN_CACHE_HIT: ${{ steps.maven.outputs.cache-hit }}

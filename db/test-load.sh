@@ -9,6 +9,10 @@ TW_DB_API=$(openssl rand -hex 32)
 TW_DB_WORKER=$(openssl rand -hex 32)
 TW_DEMO_PASSWORD=$(openssl rand -hex 24)
 export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_DEMO_PASSWORD TW_WEB_PORT=0 COMPOSE_PROJECT_NAME=$project
+if [ -z "${TW_CANDIDATE_MANIFEST:-}" ]; then
+    TW_DB_VERIFIED_REF=$(python -m deploy.prepare_db ref)
+    export TW_DB_VERIFIED_REF
+fi
 compose() {
     if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
         if [ "${1:-}" = run ]; then
@@ -39,7 +43,10 @@ if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     compose up -d --no-build --pull never --wait --scale worker=2
     verify_candidate_load
 else
-    compose up -d --build --wait --scale worker=2
+    compose build api worker web
+    test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
+    compose up -d --no-build --pull never --wait --scale worker=2
+    python -m deploy.prepare_db containers "$(compose ps -aq db)" "$(compose ps -aq migrate)"
 fi
 sh demo/install.sh
 compose exec -T db psql -Xq -v ON_ERROR_STOP=1 -U postgres -d tillweave <<'SQL'

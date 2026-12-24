@@ -39,7 +39,7 @@ TillWeave 是面向多门店企业的经营分析应用。总部运营可以比�
 
 | 目的 | 入口 |
 | --- | --- |
-| 只检查空库、迁移和角色隔离 | 在仓库根目录运行 `sh db/test.sh` |
+| 只检查空库、迁移和角色隔离 | 按[贡献指南](CONTRIBUTING.md#验证完整应用)先准备并扫描本地 DB 镜像，再在仓库根目录运行 `sh db/test.sh` |
 | 自动检查完整应用，结束后停止测试容器 | [运行 `sh db/test-app.sh`](CONTRIBUTING.md#验证完整应用) |
 | 自己登录并操作 | 按下方步骤启动，再选择合成演示或自行建账 |
 
@@ -80,13 +80,28 @@ grep '  compose\.agent\.release\.yml$' SHA256SUMS | sha256sum -c - &&
 
 ### 从源码构建
 
-仓库当前源码使用根目录 `compose.yaml` 作为完整应用默认入口；数据库迁移定义由 `deploy/compose/database.yaml` 共享，可选调查服务位于 `deploy/compose/agent.yaml`。首次构建需能访问基础镜像和依赖仓库。使用新终端或先取消 `TW_IMAGE_FILE`。
+仓库当前源码使用根目录 `compose.yaml` 作为完整应用默认入口；数据库迁移定义由 `deploy/compose/database.yaml` 共享，可选调查服务位于 `deploy/compose/agent.yaml`。数据库和迁移使用同一由源码中 `deploy/docker/postgres/` 构建的 PostgreSQL 18.7 维护镜像，不由本项目在 GHCR 单独分发。 该配方复用同一维护者的 [ManuLattice](https://github.com/WangJinyangX/ManuLattice) 数据库构建资源；其配方来源标签与原许可文件保留，TillWeave 应用镜像和业务数据独立。首次构建需能访问固定基础镜像和依赖仓库，明确构建数据库而非复用历史本地镜像。使用新终端或先取消 `TW_IMAGE_FILE`。
 
 ```sh
 export COMPOSE_PROJECT_NAME=tillweave-app-dev
+unset TW_DB_VERIFIED_REF
+docker compose -f compose.yaml config -q &&
+  docker compose -f compose.yaml build &&
+  docker compose -f compose.yaml up -d --no-build --pull never --wait &&
+  docker compose -f compose.yaml ps -a
+```
+
+PowerShell 中同样先清除仅供测试的镜像覆盖，逐步检查原生命令退出码；任何构建失败都不继续启动旧镜像：
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'tillweave-app-dev'
+Remove-Item Env:TW_DB_VERIFIED_REF -ErrorAction SilentlyContinue
 docker compose -f compose.yaml config -q
-docker compose -f compose.yaml up -d --build --wait
-docker compose -f compose.yaml ps -a
+if ($LASTEXITCODE -ne 0) { throw 'Compose configuration failed' }
+docker compose -f compose.yaml build
+if ($LASTEXITCODE -ne 0) { throw 'Image build failed; do not start old images' }
+docker compose -f compose.yaml up -d --no-build --pull never --wait
+if ($LASTEXITCODE -ne 0) { throw 'Compose startup failed' }
 ```
 
 ### 检查启动结果
@@ -132,7 +147,9 @@ docker compose -f compose.yaml run --rm --no-deps api --init-platform
 如需启用，先确认允许向外部模型提供脱敏事实并承担费用。另准备随机内部令牌 `TW_AGENT_TOKEN` 和 `TW_MODEL_KEY_FILE`，后者是仓库及构建上下文之外的受限密钥文件路径。用下面的命令启动，之后查看状态、日志和停止时也带上可选 Agent 覆盖文件。如果使用历史 v1.0.0 镜像，请使用上面对应标签源码中的 Compose 参数与同版调查镜像附件。
 
 ```sh
-docker compose -f compose.yaml -f deploy/compose/agent.yaml up -d --build --wait
+unset TW_DB_VERIFIED_REF
+docker compose -f compose.yaml -f deploy/compose/agent.yaml build &&
+  docker compose -f compose.yaml -f deploy/compose/agent.yaml up -d --no-build --pull never --wait
 ```
 
 调查服务的健康检查仅检查本地配置。实际模型验收和普通 CI 的模拟响应分开记录，见[调查服务](docs/reference.md#调查服务)与[合成数据模型验收](CONTRIBUTING.md#合成数据模型验收)。
