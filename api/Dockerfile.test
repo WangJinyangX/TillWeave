@@ -5,5 +5,12 @@ COPY src src
 RUN --mount=type=cache,id=tw-test-maven,target=/cache,sharing=locked \
     --mount=type=bind,from=mavenrepo,target=/seed \
     cp -R /seed/. /cache/ && \
-    mvn -B -ntp -Dmaven.repo.local=/cache -Dtest=PasswordTest package && cp -r /cache /repo
+    mvn -B -ntp -Dmaven.repo.local=/cache -Dtest=PasswordTest package && cp -r /cache /repo \
+    && groupadd --gid 10001 test-runner \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash test-runner \
+    && chown -R 10001:10001 /app /repo
+ENV HOME=/home/test-runner MAVEN_CONFIG=/home/test-runner/.m2
+USER 10001:10001
+# One-shot test runner: check the fixture and writable runtime test directories.
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 CMD test -r /app/pom.xml && test -w /app/target && test -w /repo
 ENTRYPOINT ["mvn","-B","-ntp","-o","-Dmaven.repo.local=/repo","test"]

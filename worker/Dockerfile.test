@@ -5,4 +5,6 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check --require-h
     && python -m pip uninstall -y pip
 USER 10001
 ENV PYTHONDONTWRITEBYTECODE=1
+# One-shot test runner: check the test runtime can import its required modules.
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 CMD ["python", "-c", "import unittest, psycopg"]
 ENTRYPOINT ["python", "-m", "unittest"]

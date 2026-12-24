@@ -49,11 +49,17 @@ jobs:
           key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
       - run: sh db/test.sh api
       - name: Collect downloaded Maven dependencies
-        if: github.event_name == 'push' && steps.maven.outputs.cache-hit != 'true'
+        if: steps.maven.outputs.cache-hit != 'true'
         run: |
-          docker run --rm --network none --entrypoint sh \
-            -v "$PWD/api/target/maven-dependencies:/out" "$(cat api/target/test-image-id-api)" \
-            -ec 'cp -R /repo/. /out/'
+          set -eu
+          container=$(docker create --network none "$(cat api/target/test-image-id-api)")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/repo/." api/target/maven-dependencies/
+          cache=api/target/maven-dependencies
+          test -w "$cache"
+          test -n "$(find "$cache" -type f -name '*.pom' -size +0c -print -quit)"
+          test -n "$(find "$cache" -type f -name '*.jar' -size +0c -print -quit)"
+          test -z "$(find "$cache" -type f ! -readable -print -quit)"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && steps.maven.outputs.cache-hit != 'true'
         with:
