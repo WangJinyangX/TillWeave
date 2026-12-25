@@ -8,7 +8,7 @@
 
 ## 数据库
 
-API 使用 Java 21、Maven、Spring Boot 4.2.0 与 PostgreSQL JDBC。运行 `sh db/test.sh api` 构建测试镜像并执行完整会话测试。迁移 007 创建空账户表，应用不自动建表。测试只使用独立容器中的临时账户。开发连接通过 `TW_JDBC_URL` 与 `TW_API_PASSWORD` 注入，固定使用 `tw_api` 角色，不向浏览器传递数据库配置。
+API 使用 Java 21、Maven、Spring Boot 4.2.1 与 PostgreSQL JDBC。运行 `sh db/test.sh api` 构建测试镜像并执行完整会话测试。迁移 007 创建空账户表，应用不自动建表。测试只使用独立容器中的临时账户。开发连接通过 `TW_JDBC_URL` 与 `TW_API_PASSWORD` 注入，固定使用 `tw_api` 角色，不向浏览器传递数据库配置。
 
 当前登录限额为每个服务实例每分钟每个直接连接地址 20 次，不信任客户端转发头。反向代理接入时需复核实际客户端地址、限额、HTTPS 与 Secure Cookie。
 

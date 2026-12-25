@@ -2,6 +2,36 @@
 
 本页记录公开发布的工程验收事实。合成业务、真实模型请求、旧环境非生产数据恢复和实际部署状态分别说明；不公开本机路径、用户业务数据、服务口令或私有测试现场。
 
+## v1.1.1
+
+- 正式发行与当前 Latest：[TillWeave v1.1.1](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.1)。固定源提交：[5bde118](https://github.com/WangJinyangX/TillWeave/commit/5bde1184b7e4b1417380279f55cd08b327fd4486)。正式交付仍支持 Linux/amd64；PostgreSQL 使用同版公开固定配方本地构建。
+- [PR #118](https://github.com/WangJinyangX/TillWeave/pull/118) 的 Verify 五项与 CodeQL 四项实际通过；最终主线 [Verify](https://github.com/WangJinyangX/TillWeave/actions/runs/51810973520) 五项、[CodeQL](https://github.com/WangJinyangX/TillWeave/actions/runs/51810973228) 四项通过。主线第一次 Maven Central 限流的 Stack 作业在同一精确依赖缓存实际具备后仅补验失败作业，通过业务栈及恢复验证，没有跳过必需检查。
+- [正式容器发布工作流](https://github.com/WangJinyangX/TillWeave/actions/runs/51820289918) 实际成功。发行文件见 [SHA256SUMS](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/SHA256SUMS)、[容器摘要清单](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/container-manifest.json) 与 [对应源码索引](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/source-materials-index-v1.1.1.json)。
+
+### Worker 停止行为与工程影响
+
+修复旧 Worker 正常停止时默认 SIGTERM 未结束 PID1、最终被强制终止的问题。独立断网合成实验中，真实旧正式镜像空闲 Worker 停止退出 137（OOMKilled=false）。现在 Worker 监听 SIGTERM/SIGINT，观察到停止请求后不开始下一次任务领取；已经开始的领取、已获得的租约与业务事务保持原流程，超时或强制终止仍按原租约规则恢复，不能把它理解为所有停止时刻的零竞态或无限等待保证。相应测试涵盖信号、空闲退出、处理中事务完成、异常路径及原恢复边界。
+
+首页突出多门店经营证据链，普通应用默认不依赖模型，正式镜像、源码构建、可选 Agent 和维护分入部署手册。沿用 v1.1.0 已重构的目录布局与职责；未修改 API/Web/Agent 经营和鉴权实现、数据库生产迁移与镜像配方，保留其既有独立边界。测试入口补充 Worker 生命周期，35 条生产迁移均未修改。真实模型调用与合成测试继续分开记录。
+
+### 最终制品、真实获取及验收
+
+| 验收 | 实际结果 |
+| --- | --- |
+| canonical 源 | 256 个 Git 原始文件内容、原模式逐件对齐；全等级漏洞、秘密与适用配置检查实际零发现 |
+| 精确候选 | 实际构建 API、Web、Worker、Agent、PostgreSQL 五个镜像，原 Trivy 0.77.0 全等级镜像漏洞/秘密检查零发现；下载或扫描前置故障按真实条件修复，并执行原门槛 |
+| 业务及旧库 | 同候选独立真实合成全栈、空库导入/重复安装、租户授权、700 元差额与缺片、恢复、迁移故障回滚及升级验证通过；41 个 Worker/数据库测试，另有 77 个 Python 测试实际通过 |
+| Worker 容器 | 新候选独立合成真实数据库场景中正常停止约 1.493 秒、退出 0、非 OOM，同一容器再启动健康；35 条迁移、37 个合成业务表行数和数据多重集指纹、队列空、HTTP 健康结果保持一致 |
+| 正式发行 | 四个应用平台 manifest、配置和有序文件系统层与上述实际候选一致；正式运行归档 162,427,217 字节，SHA-256 `7438784de190d67f1ae30e2ad56828cb1ae92054d6f807ad9917011e324c062c`；实际匿名取得十个公开附件并逐件校验，九项完整校验清单对应。四 GHCR 正式标签实际匿名拉取并验证摘要；拉取允许复用本地缓存层 |
+| 对应源与许可 | 先公开源码再分发运行制品。对照实际新旧第三方组件及层，保留使用已验证且仍公开可获取的 v1.1.0 固定对应源附件，明确文件名、URL、字节数、SHA-256 和材料映射；本项目自身是新的 canonical 源，运行归档仅含已验收 Linux/amd64 平台，不公开私有构建 attestation |
+| 真实模型 | 实际新旧 Agent 源码、API 运行类、第三方包/native 和许可材料对照，业务实现无变化；历史 v1.1.0 的 119 次实际模型请求在其适用范围内复用。本轮没有新增模型请求；新候选合成全栈独立执行，不把合成或历史结果冒充本轮调用 |
+
+### 发布后的停机部署与范围限制
+
+本轮先对精确候选执行隔离合成运行、空库安装及恢复/升级验证，再确认正式制品平台身份一致，并从实际公开用户入口取得正式附件和镜像。按照保持本机日常停止的要求，发布后仅在停止态配置三个日常应用：使用 v1.1.1 不可变摘要创建 API、Web、Worker，均未启动；原数据库和迁移容器、两个实际挂载卷及网络身份未变，数据库原固定构建配方、迁移源码与现候选实际 13 个有序文件系统层一致，继续使用原安全机密绑定。配置检查与对应内容一致性核对通过。
+
+本轮未再次启动真实日常环境、未重新计算当前真实业务表数据指纹、未触发真实业务或通知，也未进行发布后第二次真实全新安装或模型调用；以上同候选、正式身份及匿名取得证据不能替代特定实际环境启动验证。上版两轮真实非生产日常启动验收保持其历史归属。此处不是生产负载、其它运行平台或未知模型服务可用性的保证。
+
 ## v1.1.0
 
 - 正式发行：[TillWeave v1.1.0](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.0)。

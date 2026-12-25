@@ -40,7 +40,7 @@ TillWeave 是面向总部运营、区域经理、门店及数据管理员的经�
 
 ## 启动完整应用
 
-**推荐正式发行版：** [Releases](https://github.com/WangJinyangX/TillWeave/releases/latest) · [GitHub Packages](https://github.com/WangJinyangX?tab=packages&repo_name=TillWeave)。已验证的基线 [v1.1.0](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.0) 提供[固定源码包](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/tillweave-source-v1.1.0.zip)、[源材料校验](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/SOURCE-SHA256SUMS)及[容器摘要清单](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/container-manifest.json)。版本匹配的预构建镜像、发行覆盖文件及 PostgreSQL 本机构建步骤见[正式镜像安装](docs/deployment.md#使用预构建镜像)。
+**推荐正式发行版：** [Releases](https://github.com/WangJinyangX/TillWeave/releases/latest) · [GitHub Packages](https://github.com/WangJinyangX?tab=packages&repo_name=TillWeave)。当前正式发行版 [v1.1.1](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.1) 提供[固定源码包](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/tillweave-source-v1.1.1.zip)、[源材料校验](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/SOURCE-SHA256SUMS)及[容器摘要清单](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/container-manifest.json)。版本匹配的预构建镜像、发行覆盖文件及 PostgreSQL 本机构建步骤见[正式镜像安装](docs/deployment.md#使用预构建镜像)。
 
 以下为源码构建的默认快速启动。准备 Docker（Linux 容器）、Compose v2.30+ 和 POSIX shell；Windows 可用 Docker Desktop 与 Git Bash。选定源码版本，以仓库根目录作为工作目录。首次安装必须使用一个未使用的 Compose 项目名，以隔离数据卷和默认网络。
 
