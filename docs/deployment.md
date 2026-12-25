@@ -10,7 +10,7 @@
 | [源码构建](#从源码构建) | 开发、验证未发布提交或不能获取对应镜像时；从锁定输入构建全部默认服务 |
 | [可选 Agent](#可选的只读调查) | 普通应用已经正常启动，确实需要外部模型调查时；不属于默认启用服务 |
 
-正式历史基线：[v1.1.0 Release](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.0) · [canonical 源码包](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/tillweave-source-v1.1.0.zip) · [源材料校验](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/SOURCE-SHA256SUMS) · [正式摘要清单](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/container-manifest.json)。各版本实际验收见[发布验收](release-acceptance.md)。从[正式 Release 入口](https://github.com/WangJinyangX/TillWeave/releases/latest)选择所需版本。运行、开发与恢复的输入分别核实，禁止混用其他版本的镜像或旧编排。
+当前正式发行：[v1.1.1 Release](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.1) · [canonical 源码包](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/tillweave-source-v1.1.1.zip) · [源材料校验](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/SOURCE-SHA256SUMS) · [正式摘要清单](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/container-manifest.json)。各版本实际验收见[发布验收](release-acceptance.md)。从[正式 Release 入口](https://github.com/WangJinyangX/TillWeave/releases/latest)选择所需版本。运行、开发与恢复的输入分别核实，禁止混用其他版本的镜像或旧编排。
 
 ## 准备独立环境
 
@@ -25,7 +25,7 @@
 
 ## 使用预构建镜像
 
-在 [GitHub Releases](https://github.com/WangJinyangX/TillWeave/releases) 选择与 `VERSION` 一致的正式标签（例如 `VERSION` 是 `1.1.0`，则对应 `v1.1.0`）。若该版本还没有正式发行或附件尚不可用，请从源码构建。使用同一标签的正式 `tillweave-source-v<版本>.zip`，先按该版 `SOURCE-SHA256SUMS` 校验，再解压源码；从同一个 Release 下载 `compose.release.yml`、`SHA256SUMS` 和 `container-manifest.json`，放到源码根目录。不要将旧附件与新源码混用。
+在 [GitHub Releases](https://github.com/WangJinyangX/TillWeave/releases) 选择与 `VERSION` 一致的正式标签（例如 `VERSION` 是 `1.1.1`，则对应 `v1.1.1`）。若该版本还没有正式发行或附件尚不可用，请从源码构建。使用同一标签的正式 `tillweave-source-v<版本>.zip`，先按该版 `SOURCE-SHA256SUMS` 校验，再解压源码；从同一个 Release 下载 `compose.release.yml`、`SHA256SUMS` 和 `container-manifest.json`，放到源码根目录。不要将旧附件与新源码混用。
 
 预构建的四个应用镜像使用发行版本固定的 GHCR 摘要；默认只拉取 API、Web、Worker，可选 Agent 单独拉取。数据库由同版源码中的固定 PostgreSQL 配方在本机显式构建，迁移服务使用同一数据库镜像，不另行从 GHCR 拉取数据库。先从该版 Release 对应的 Git 提交确认完整 40 位提交 SHA，将其导出为环境变量 `TW_DB_SOURCE_REVISION`，并准备上一节所述的四个口令；下面以 Git Bash 或其他 POSIX shell 执行。若校验、拉取、数据库构建或启动失败，不继续执行后续步骤。
 
