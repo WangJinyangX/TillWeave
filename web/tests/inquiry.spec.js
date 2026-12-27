@@ -163,7 +163,7 @@ test('补齐后调查执行前和请求在途的取消互斥', async ({page}) =>
   gate.resolve()
   const answer = page.locator('.answer')
   await expect(answer).toContainText('已取消调查')
-  await expect(answer).toContainText('模型请求 0 次')
+  await expect(answer).toContainText('调查服务调用尝试 0 次')
 
   // Hold the first provider response. No subsequent step should start.
   const control = (...args) => execFileSync('docker',['exec',process.env.TW_TEST_AGENT,...args],{encoding:'utf8'})
@@ -173,5 +173,5 @@ test('补齐后调查执行前和请求在途的取消互斥', async ({page}) =>
   await cancel()
   control('touch','/tmp/resume')
   await expect(answer).toContainText('已取消调查')
-  await expect(answer).toContainText('模型请求 1 次')
+  await expect(answer).toContainText('调查服务调用尝试 1 次')
 })

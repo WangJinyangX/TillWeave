@@ -67,7 +67,7 @@ class MemberAdmin {
     @GetMapping
     List<Entry> list(@PathVariable UUID company, Principal user, HttpSession session,
                      @RequestParam(defaultValue="") String q, @RequestParam(defaultValue="0") int page) {
-        if (q.length()>64 || page<0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (q.indexOf('\0') >= 0 || q.length()>64 || page<0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return tx.execute(status -> {
             access.current(session,user,company).require("ADMIN");
             return db.sql("""

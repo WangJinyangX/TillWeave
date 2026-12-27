@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -11,7 +12,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from agent.evaluation.candidate_guard import require_ephemeral_database, remaining
-from db.test.check_candidate import SERVICES, read_manifest
+from tests.check_candidate import SERVICES, read_manifest
 
 # Existing cases are fixed; each investigation has <=6 tools and <=7 model requests.
 # No retry. The elapsed bound is separate from the provider's billed usage.
@@ -89,7 +90,7 @@ class Trial:
                         TW_CANDIDATE_TRIAL_DEADLINE=str(self.deadline))
         self.manifest, self.overlays = manifest, overlays
         self.prefix = ["docker", "compose", "-p", self.project,
-                       "-f", "compose.yaml", "-f", "deploy/compose/agent.yaml", "-f", "db/test/app.yml"]
+                       "-f", "compose.yaml", "-f", "deploy/compose/agent.yaml", "-f", "tests/compose/app.yml"]
         for overlay in overlays:
             self.prefix += ["-f", str(overlay)]
 
@@ -104,7 +105,7 @@ class Trial:
         return self.run(self.prefix + list(args), **kwargs)
 
     def check(self, *args):
-        self.run([sys.executable, "db/test/check_candidate.py", *map(str,args)])
+        self.run([sys.executable, "tests/check_candidate.py", *map(str,args)])
 
     def identities(self):
         ids = {service: self.compose("ps", "-aq", service, capture=True) for service in sorted(SERVICES)}
@@ -156,7 +157,7 @@ class Trial:
             if ids != self.identities():
                 raise ValueError("Candidate container identities changed during trial")
         finally:
-            self.compose("down", "--volumes", cleanup=True)
+            self.compose("down", cleanup=True)
 
 
 def main():
@@ -187,4 +188,10 @@ def main():
 
 
 if __name__ == "__main__":
+    def terminate(signum, frame):
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, terminate)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, terminate)
     main()

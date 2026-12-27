@@ -13,12 +13,17 @@
 | Agent | `agent/service.py` 只与模型通信并验证响应；API 校验权限、金额和证据。`agent/evaluation/` 是独立合成验收，不作为运行模块。 |
 | 部署 | 根目录 `compose.yaml` 为默认入口；`deploy/compose/database.yaml`、`deploy/compose/agent.yaml` 管理可组合配方，服务专属 Dockerfile 跟随组件。 |
 
+## 验收与运维边界
+
+- `db/test/` 只存 PostgreSQL 测试与夹具。跨服务入口放在 `tests/`，覆盖文件、浏览器夹具和压测客户端分别归入 `compose/`、`fixtures/`、`load/`。数据库备份和隔离恢复共用 `scripts/database.sh`。
+- 测试先确认独立项目无同名资源，再注册退出清理。持久化套件在最后一次重建验证完成前必须保留自己的卷。日常卷、预存卷与用户备份不属于测试清理范围。
+
 ## 开发与验证
 
 - 修改前检查当前分支、工作区、最新主线与现有 PR；从最新 `origin/main` 建立独立主题分支，保留其他检出及未完成工作。
 - 缺陷修复先确认行为和影响范围；修改后检查完整差异、格式、测试与相关文档，提交前执行 `git diff --cached --check`。PR 写清验证结果及未验证项。
-- 依据 [CONTRIBUTING.md](CONTRIBUTING.md) 使用隔离的合成数据。数据库、Worker、API 和 Web 对应 `sh db/test.sh`、`sh db/test.sh worker`、`sh db/test.sh api`、`sh db/test.sh web`；Web 先按开发文档构建并准备浏览器。
-- 整栈与持久化适用 `sh db/test-app.sh`、`sh db/test-compose.sh`，迁移与恢复适用 `sh db/test-recovery.sh`，混合负载适用 `sh db/test-load.sh`。保持权限、事务、版本、业务数据及原有测试范围。
+- 依据 [CONTRIBUTING.md](CONTRIBUTING.md) 使用隔离的合成数据。数据库、Worker、API 和 Web 对应 `sh tests/integration.sh`、`sh tests/integration.sh worker`、`sh tests/integration.sh api`、`sh tests/integration.sh web`；Web 先按开发文档构建并准备浏览器。
+- 整栈与持久化适用 `sh tests/app.sh`、`sh tests/compose.sh`，迁移与恢复适用 `sh tests/recovery.sh`，混合负载适用 `sh tests/load.sh`。保持权限、事务、版本、业务数据及原有测试范围。
 - Agent 优先验证离线契约及模拟模型；仅在明确授权的隔离环境、合成资料与合成身份下调用真实模型，区分模拟、缓存、真实结果、失败与降级。不可自动重发付费模型请求。
 
 ## 安全与交付

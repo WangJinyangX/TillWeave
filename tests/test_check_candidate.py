@@ -2,7 +2,7 @@ import copy
 import subprocess
 import unittest
 
-from db.test.check_candidate import read_manifest, review_config, review_containers, review_local_images, review_project_absence, SERVICES
+from tests.check_candidate import read_manifest, review_config, review_containers, review_local_images, review_project_absence, SERVICES
 
 
 class CandidateIdentityTest(unittest.TestCase):
@@ -60,6 +60,9 @@ class CandidateIdentityTest(unittest.TestCase):
     def test_project_preflight_rejects_existing_resources_and_failed_queries(self):
         project = "tillweave-app-test-001122abcdef"
         review_project_absence(project, lambda *_: "")
+        review_project_absence("tillweave-test-001122abcdef", lambda *_: "")
+        with self.assertRaises(ValueError):
+            review_project_absence(project, lambda *args: project + "-api" if args[0] == "image" else "")
         for resource in ("ps", "volume", "network"):
             for labelled in (True, False):
                 def collision(*args):

@@ -7,15 +7,22 @@ test -n "${COMPOSE_PROJECT_NAME:-}"
 test "${#TW_DEMO_PASSWORD}" -ge 16
 test "${#TW_DEMO_PASSWORD}" -le 72
 case "$TW_DEMO_PASSWORD" in *[!A-Za-z0-9_-]*) echo "Use a random URL-safe demo password" >&2; exit 1;; esac
+check_mode=config-base
+if [ "${TW_TEST_FIXTURE:-}" = 1 ]; then
+    check_mode=config-fixture
+fi
 compose() {
     if [ -n "${TW_IMAGE_FILE:-}" ]; then
         set -- -f "$TW_IMAGE_FILE" "$@"
+    fi
+    if [ "$check_mode" = config-fixture ]; then
+        set -- -f tests/compose/app.yml "$@"
     fi
     docker compose -f compose.yaml "$@"
 }
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     : "${TW_IMAGE_FILE:?Set the candidate image overlay}"
-    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-base \
+    python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" "$check_mode" \
         "$COMPOSE_PROJECT_NAME" "$TW_IMAGE_FILE"
 fi
 # Serialize initialization against real account creation. The marker exists only on demo volumes.
@@ -81,7 +88,7 @@ compose run --rm -T --no-deps "$@" --entrypoint sh \
     -ec 'PGPASSWORD=$(cat /run/secrets/db_worker); export PGPASSWORD; exec python -m demo.prepare partial'
 compose exec -T db psql -Xq -v ON_ERROR_STOP=1 -U postgres -d tillweave -c 'update tw.demo_seeded set complete=true'
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
-    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-base \
+    python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" "$check_mode" \
         "$COMPOSE_PROJECT_NAME" "$TW_IMAGE_FILE"
 fi
 echo "Demo installed"

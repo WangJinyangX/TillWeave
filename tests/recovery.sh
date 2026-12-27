@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-export MSYS_NO_PATHCONV=1
+. tests/lifecycle.sh
 source_project="tillweave-recovery-$(openssl rand -hex 6)"
 target="$source_project-copy"
 TW_DB_ADMIN=$(openssl rand -hex 32)
@@ -28,11 +28,11 @@ compose() {
         shift
         set -- run --pull never "$@"
     fi
-    docker compose -f compose.yaml -f db/test/app.yml "$@"
+    docker compose -f compose.yaml -f tests/compose/app.yml "$@"
 }
 verify_candidate_db() {
     id=$(compose ps -aq db)
-    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" recovery-db "db=$id"
+    python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" recovery-db "db=$id"
 }
 start_database() {
     if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
@@ -58,15 +58,14 @@ check_data() {
 # Both new projects must be verified before either is created or eligible for cleanup.
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     for project in "$source_project" "$target"; do
-        python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-fixture "$project" "${TW_IMAGE_FILE:?Set the candidate image overlay}"
+        python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-fixture "$project" "${TW_IMAGE_FILE:?Set the candidate image overlay}"
     done
 fi
-python db/test/check_candidate.py preflight "$source_project"
-python db/test/check_candidate.py preflight "$target"
-trap 'COMPOSE_PROJECT_NAME=$source_project compose down; COMPOSE_PROJECT_NAME=$target compose down' EXIT
+guard_projects "$source_project" "$target"
 start_database
 if [ -z "${TW_CANDIDATE_MANIFEST:-}" ]; then
-    compose build worker
+    built_services="worker"
+    compose build $built_services
 fi
 migrate_through() {
     compose run --rm -T --no-deps --entrypoint sh migrate -ec '
@@ -89,16 +88,18 @@ sql "insert into tw.handling(tenant_id,alert_id,version,evidence,actor_id,reques
     where a.login='captain' order by e.alert_id limit 1"
 before=$(check_data)
 mkdir -p .local
-dir=".local/$source_project"
+python -c 'from pathlib import Path; p=Path(".local"); raise SystemExit(p.is_symlink() or p.is_junction())'
+backup_root=$(mktemp -d ".local/$source_project.XXXXXXXX")
+dir="$backup_root/archive"
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     verify_candidate_db
 fi
-sh ops/database.sh backup "$dir"
+sh scripts/database.sh backup "$dir"
 export COMPOSE_PROJECT_NAME=$target
 start_database
-sh ops/database.sh restore "$dir"
+sh scripts/database.sh restore "$dir"
 test "$before" = "$(check_data)"
-if sh ops/database.sh restore "$dir"; then
+if sh scripts/database.sh restore "$dir"; then
     echo 'Reused target was not rejected' >&2
     exit 1
 fi
@@ -165,4 +166,4 @@ if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
 fi
 test "$(sql 'select max(version) from tw.migration')" = 21
 test "$before" = "$(check_data)"
-echo "Verified restore, rollback and upgrade. Synthetic backup $dir"
+echo "Verified restore, rollback and upgrade. Retiring synthetic backup $dir"

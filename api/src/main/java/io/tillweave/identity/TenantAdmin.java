@@ -34,7 +34,7 @@ class TenantAdmin {
     @ResponseStatus(HttpStatus.CREATED)
     Map<String, UUID> create(Principal principal, @RequestBody Provision request) {
         requirePlatform(principal);
-        if (request.name() == null || request.name().isBlank() || request.name().length() > 100) {
+        if (request.name() == null || request.name().isBlank() || request.name().indexOf('\0') >= 0 || request.name().length() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String passwordHash;

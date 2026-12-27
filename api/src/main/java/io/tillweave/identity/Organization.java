@@ -34,7 +34,7 @@ class Organization {
                      @RequestParam(defaultValue="") String q, @RequestParam(defaultValue="0") int page,
                      @PathVariable String kind) {
         access.current(session,user,company).require("ADMIN");
-        if (q.length()>100 || page<0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (q.indexOf('\0') >= 0 || q.length()>100 || page<0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String units = kind.equals("regions") ? """
             select region_id id,code,name,null::text region,null::date statistics_start
             from tw.region where active
@@ -72,7 +72,7 @@ class Organization {
     record Unit(UUID requestId, String code, String name) {
         Unit {
             if (requestId == null || code == null || !code.matches("[A-Za-z0-9_-]{1,80}") ||
-                    name == null || name.isBlank() || name.length() > 100) {
+                    name == null || name.isBlank() || name.indexOf('\0') >= 0 || name.length() > 100) {
                 throw new IllegalArgumentException("Invalid organization");
             }
             name = name.strip();

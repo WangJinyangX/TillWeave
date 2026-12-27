@@ -49,7 +49,7 @@ grep '  compose\.release\.yml$' SHA256SUMS | sha256sum -c - &&
 
 ## 从源码构建
 
-仓库当前源码使用根目录 `compose.yaml` 作为完整应用默认入口；数据库迁移定义由 `deploy/compose/database.yaml` 共享，可选调查服务位于 `deploy/compose/agent.yaml`。数据库和迁移使用同一由源码中 `deploy/docker/postgres/` 构建的 PostgreSQL 18.7 维护镜像，不由本项目在 GHCR 单独分发。 该配方复用同一维护者的 [ManuLattice](https://github.com/WangJinyangX/ManuLattice) 数据库构建资源；其配方来源标签与原许可文件保留，TillWeave 应用镜像和业务数据独立。首次构建需能访问固定基础镜像和依赖仓库，明确构建数据库而非复用历史本地镜像。使用新终端或先取消 `TW_IMAGE_FILE`。
+仓库当前源码使用根目录 `compose.yaml` 作为完整应用默认入口；数据库迁移定义由 `deploy/compose/database.yaml` 共享，可选调查服务位于 `deploy/compose/agent.yaml`。数据库和迁移使用同一由源码中 `deploy/docker/postgres/` 构建的 PostgreSQL 18.7 维护镜像，不由本项目在 GHCR 单独分发。该配方由同一维护者的 [ManuLattice](https://github.com/WangJinyangX/ManuLattice) 数据库构建资源改编。镜像使用 TillWeave 标签，原组件许可文件安装到 `/usr/share/licenses/tillweave-postgres/`。首次构建需能访问固定基础镜像和依赖仓库，明确构建数据库而非复用历史本地镜像。使用新终端或先取消 `TW_IMAGE_FILE`。
 
 POSIX / Git Bash 的默认完整应用命令见[首页快速启动](../README.md#启动完整应用)。
 

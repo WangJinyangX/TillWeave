@@ -46,7 +46,7 @@ class WindowSelections {
     }
     record Decision(UUID requestId, Input input, String reason) {
         Decision {
-            if (requestId==null || input==null || reason==null || reason.isBlank() || reason.length()>500) {
+            if (requestId==null || input==null || reason==null || reason.isBlank() || reason.indexOf('\0') >= 0 || reason.length()>500) {
                 throw new IllegalArgumentException("Invalid decision");
             }
             reason = reason.strip();

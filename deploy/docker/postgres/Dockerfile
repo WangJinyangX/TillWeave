@@ -42,10 +42,10 @@ RUN --network=none --mount=type=bind,from=fetch,source=/inputs/apk,target=/verif
     apk add --no-network --no-cache /verified-apk/busybox-1.38.0-r13.apk /verified-apk/busybox-binsh-1.38.0-r13.apk /verified-apk/ssl_client-1.38.0-r13.apk /verified-apk/krb5-libs-1.22.5-r0.apk; \
     for pkg in busybox-1.38.0-r13 busybox-binsh-1.38.0-r13 ssl_client-1.38.0-r13 krb5-libs-1.22.5-r0; do apk --no-network info -v | grep -Fx "$pkg"; done
 COPY --from=compiler --chown=0:0 --chmod=0755 /out/gosu /usr/local/bin/gosu
-COPY licenses/ /usr/share/licenses/manulattice-db/
-WORKDIR /usr/share/licenses/manulattice-db
+COPY licenses/ /usr/share/licenses/tillweave-postgres/
+WORKDIR /usr/share/licenses/tillweave-postgres
 RUN --network=none --mount=type=bind,source=licenses.sha256,target=/verified-licenses.sha256,readonly sha256sum -c /verified-licenses.sha256
 WORKDIR /
 USER postgres
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=6 CMD ["pg_isready", "-q", "-h", "127.0.0.1", "-p", "5432"]
-LABEL io.manulattice.database.distribution="local-build-only" io.manulattice.gosu.source="29b939aa5bd4dc588af765b8248f6e39150d2565" io.manulattice.gosu.toolchain="go1.27.5"
+LABEL io.tillweave.database.distribution="local-build-only" io.tillweave.gosu.source="29b939aa5bd4dc588af765b8248f6e39150d2565" io.tillweave.gosu.toolchain="go1.27.5"

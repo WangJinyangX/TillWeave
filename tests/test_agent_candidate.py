@@ -1,6 +1,6 @@
 import importlib.util
-import subprocess
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -8,9 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("candidate_trial", Path(__file__).resolve().parents[1] / "test-agent-candidate.py")
-candidate = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(candidate)
+from tests import agent_candidate as candidate
 
 
 class CandidateTrialTest(unittest.TestCase):
@@ -63,7 +61,7 @@ class CandidateTrialTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 trial.execute()
         self.assertEqual(compose.call_args_list[0].args[:4], ("up", "--no-build", "--pull", "never"))
-        self.assertEqual(compose.call_args_list[-1].args, ("down", "--volumes"))
+        self.assertEqual(compose.call_args_list[-1].args, ("down",))
 
     def test_separate_projects_and_random_roles(self):
         first, second = self.trial("matrix"), self.trial("scenarios")
@@ -118,7 +116,7 @@ class CandidateTrialTest(unittest.TestCase):
             self.assertEqual([c.kwargs["deadline"] for c in trial.call_args_list], [3700,3700])
 
     def test_nested_identity_docker_timeout_and_old_default(self):
-        from db.test import check_candidate
+        from tests import check_candidate
         with patch.dict("os.environ", {}, clear=True), patch.object(check_candidate.subprocess,"run") as run:
             run.return_value.stdout = "fixture"
             self.assertEqual(check_candidate.docker("version"), "fixture")

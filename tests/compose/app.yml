@@ -1,4 +1,8 @@
+# No named volume or image-declared anonymous volume for temporary stacks.
+volumes: !reset {}
 services:
+  migrate:
+    tmpfs: [/var/lib/postgresql]
   db:
     tmpfs:
       - /var/lib/postgresql:uid=70,gid=70,mode=0700

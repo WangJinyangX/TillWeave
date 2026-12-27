@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { post, request, RequestError, type Scope } from '../../api'
-import { stamp } from '../../report'
+import { shanghaiTime } from '../../report'
+import { label } from '../../daily'
 
 const { scope } = defineProps<{ scope: Scope }>()
 const emit = defineEmits<{ expired: [] }>()
@@ -70,7 +71,7 @@ onUnmounted(() => {
         <button class="switch" :disabled="busy || w.state==='queued' || w.state==='running'"
                 @click="refresh(page,w.version)">重算</button>
       </header>
-      <div>{{ stamp(w.start) }} – {{ stamp(w.end).slice(-8) }} · 北京时间</div>
+      <div>{{ shanghaiTime(w.start).slice(0,10) }} {{ label(w) }} · 北京时间</div>
       <div :class="{gap:w.stale}">{{ w.stale ? '输入已变，需重算' : '当前输入已发布' }}</div>
       <div v-if="w.state" role="status">最近任务 · {{ states[w.state] }}</div>
       <details>

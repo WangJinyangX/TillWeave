@@ -4,7 +4,7 @@ set -eu
 umask 077
 export MSYS_NO_PATHCONV=1
 : "${COMPOSE_PROJECT_NAME:?Set the exact Compose project name}"
-: "${2:?Usage: sh ops/database.sh backup-or-restore directory}"
+: "${2:?Usage: sh scripts/database.sh backup-or-restore directory}"
 dir=$2
 compose() {
     docker compose -f compose.yaml "$@"
@@ -31,7 +31,9 @@ case "$1" in
         printf '%s\n' "$COMPOSE_PROJECT_NAME" > "$dir/project"
         sql "show server_version_num" > "$dir/version"
         sql "select version,filename,digest from tw.migration order by version" > "$dir/migrations"
-        compose ps -aq | while read -r id; do
+        ids=$(compose ps -aq)
+        test -n "$ids"
+        for id in $ids; do
             docker inspect --format '{{.Name}} {{.Image}}' "$id"
         done > "$dir/images"
         database pg_dumpall -U postgres --roles-only --no-role-passwords > "$dir/roles.sql"
@@ -51,8 +53,10 @@ case "$1" in
         test "$(grep -c ' SCHEMA - tw ' "$dir/archive.list")" = 1
         list="/dev/shm/restore-$(openssl rand -hex 12).list"
         sed '/ SCHEMA - tw /d' "$dir/archive.list" | database sh -ec 'umask 077; cat > "$1"' sh "$list"
-        database pg_restore -U postgres --exit-on-error --single-transaction --use-list="$list" \
-            --dbname=tillweave < "$dir/database.dump"
+        database sh -ec '
+            trap "rm -f -- $1" EXIT
+            pg_restore -U postgres --exit-on-error --single-transaction --use-list="$1" --dbname=tillweave
+        ' sh "$list" < "$dir/database.dump"
         sql "select version,filename,digest from tw.migration order by version" | cmp - "$dir/migrations"
         echo "Restored migration history matches the backup. Verify business data before starting services."
         ;;

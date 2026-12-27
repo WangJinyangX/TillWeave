@@ -1,4 +1,4 @@
-"""Race the model with cancellation and revocation in db/test.sh's ephemeral cluster."""
+"""Race the model with cancellation and revocation in tests/integration.sh's ephemeral cluster."""
 import json
 import os
 import subprocess
