@@ -25,7 +25,24 @@ compose up -d --no-build --pull never
 verify_db
 test "$(docker wait "$(compose ps -aq probe)")" = 0
 test "$(compose logs --no-log-prefix probe)" = ready
-sql "INSERT INTO tw.tenant(name) VALUES ('restart marker')"
+# The cancellation test must observe a commit from another connection.
+db_id=$(compose ps -aq db)
+python - "$db_id" <<'PY'
+import subprocess
+import sys
+from agent.evaluation.candidate_guard import transition_observer
+
+db = sys.argv[1]
+with transition_observer(db) as observe:
+    marker = "select exists(select 1 from tw.tenant where name='restart marker')"
+    if observe(marker) != "f":
+        raise AssertionError("Unexpected existing restart marker")
+    subprocess.run(["docker", "exec", db, "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
+                    "-U", "postgres", "-d", "tillweave", "-c",
+                    "INSERT INTO tw.tenant(name) VALUES ('restart marker')"], check=True)
+    if observe(marker) != "t":
+        raise AssertionError("Observer missed a committed restart marker")
+PY
 compose down
 verify_volume
 test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"

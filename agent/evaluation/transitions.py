@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from acceptance import FIRST, SECOND, Session, verify, wait_for_api
-from candidate_guard import candidate_deadline, remaining, require_ephemeral_database
+from candidate_guard import candidate_deadline, remaining, require_ephemeral_database, transition_observer
 
 
 def sql(statement):
@@ -19,9 +19,9 @@ def sql(statement):
     return result.stdout.strip()
 
 
-def wait_running(identifier):
+def wait_running(observe, identifier):
     for _ in range(30):
-        if sql(f"select 1 from tw.inquiry_run where inquiry_id='{identifier}' and result is null") == "1":
+        if observe(f"select exists(select 1 from tw.inquiry_run where inquiry_id='{identifier}' and result is null)") == "t":
             return
         deadline = candidate_deadline()
         time.sleep(.1 if deadline is None else min(.1, remaining(deadline)))
@@ -54,20 +54,25 @@ def main():
     assert manager.http.get(path+"/evidence/transactions").status_code == 403
     manager.post(manager.base+"/inquiries", 403, json={"previous": first["id"], "trace": str(UUID(int=0))})
     print("TEST revoked follow-up blocked")
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    with transition_observer(os.environ["TW_TEST_DB"]) as observe, ThreadPoolExecutor(max_workers=1) as pool:
         path, inquiry = viewer.open(viewer.stores["A"])
         task = pool.submit(viewer.post, path+"/answer", json={"question": "shortage"})
-        wait_running(UUID(inquiry["id"]))
-        viewer.post(path+"/answer/cancel", 204, data={})
-        result = task.result()
-        assert result["trace"]["status"] == "cancelled"
-        assert not result["trace"]["refs"] and result["trace"]["requests"] <= 1
-        print('TEST cancel', json.dumps(result['trace']))
+        try:
+            wait_running(observe, UUID(inquiry["id"]))
+            viewer.post(path+"/answer/cancel", 204, data={})
+        finally:
+            trace = task.result()["trace"]
+            print("TEST cancel", json.dumps(trace), flush=True)
+        assert trace["status"] == "cancelled"
+        assert not trace["refs"]
+        assert trace["requests"] <= 1
         path, inquiry = viewer.open(viewer.stores["A"])
         task = pool.submit(viewer.post, path+"/answer", 403, json={"question": "explain"})
         identifier = UUID(inquiry["id"])
-        wait_running(identifier)
-        assert sql(f"update tw.tenant set active=false where tenant_id='{FIRST}' returning 1") == "1"
+        wait_running(observe, identifier)
+        assert observe(f"""with changed as (
+            update tw.tenant set active=false where tenant_id='{FIRST}' returning 1
+        ) select count(*) from changed""") == "1"
         task.result()
         assert viewer.http.get(path+"/answer").status_code == 403
         status = sql(f"select result->>'status' from tw.inquiry_run where inquiry_id='{identifier}'")
