@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 DB_PATH = "/var/lib/postgresql"
 PROJECT = re.compile(r"tillweave-app-test-[0-9a-f]{12}")
@@ -64,3 +66,32 @@ def require_ephemeral_database(container, project=None, *, deadline=None, env=No
             project=project,
             label=inspect('{{json (index .Config.Labels "com.docker.compose.project")}}') if project else None):
         raise SystemExit("Expected an explicitly isolated ephemeral test database")
+
+
+@contextmanager
+def transition_observer(container):
+    # Starting Docker after the HTTP request can cost an entire model round.
+    # Keep one psql session in autocommit so each poll sees new commits.
+    candidate_deadline()
+    command = ["docker", "exec", "-i", container, "psql", "-XAtq",
+               "-U", "postgres", "-d", "tillweave", "-v", "ON_ERROR_STOP=1"]
+    with ThreadPoolExecutor(max_workers=1) as reader, subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+        def scalar(statement):
+            deadline = candidate_deadline()
+            print(statement + ";", file=process.stdin, flush=True)
+            line = reader.submit(process.stdout.readline)
+            try:
+                # A database read cannot usefully outlive the 30-second investigation.
+                timeout = 30 if deadline is None else min(30, remaining(deadline))
+                value = line.result(timeout=timeout)
+            except BaseException:
+                process.kill()
+                raise
+            if not value:
+                raise RuntimeError("Database observer closed before returning a result")
+            return value.strip()
+
+        if scalar("select 1") != "1":
+            raise RuntimeError("Database observer did not become ready")
+        yield scalar
