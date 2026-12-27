@@ -13,7 +13,7 @@ COMPONENTS = {"api", "worker", "web", "agent", "db"}
 SERVICES = {name: name for name in COMPONENTS} | {"migrate": "db"}
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 CONTAINER_ID = re.compile(r"[0-9a-f]{12,64}")
-PROJECT = re.compile(r"tillweave-(?:(?:app-test|load)-[0-9a-f]{12}|recovery-[0-9a-f]{12}(?:-copy)?)")
+PROJECT = re.compile(r"tillweave-(?:(?:app-test|load|test)-[0-9a-f]{12}|recovery-[0-9a-f]{12}(?:-copy)?)")
 IMAGE_FIELDS = {"image", "build", "pull_policy"}
 
 
@@ -81,6 +81,7 @@ def review_project_absence(project, inspect=docker):
             raise ValueError("Existing resources carry the synthetic project label")
     # Detect old/unlabelled names as well as Compose-labelled resources.
     for command, template in ((('ps', '-a'), '{{.Names}}'),
+                              (('image', 'ls'), '{{.Repository}}'),
                               (('volume', 'ls'), '{{.Name}}'), (('network', 'ls'), '{{.Name}}')):
         names = inspect(*command, "--format", template).splitlines()
         if any(name == project or name.startswith((project + "-", project + "_")) for name in names):
@@ -95,7 +96,7 @@ def render_configs(project, overlays, include_agent, inspect=docker, fixture=Fal
     if include_agent:
         args += ["-f", "deploy/compose/agent.yaml"]
     if include_agent or fixture:
-        args += ["-f", "db/test/app.yml"]
+        args += ["-f", "tests/compose/app.yml"]
     baseline = json.loads(inspect(*args, "config", "--format", "json"))
     for overlay in overlays:
         args += ["-f", overlay]

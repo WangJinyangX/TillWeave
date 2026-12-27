@@ -1,5 +1,12 @@
+volumes:
+  pgdata:
+    name: ${COMPOSE_PROJECT_NAME}_pgdata
+    external: true
 services:
+  migrate:
+    tmpfs: [/var/lib/postgresql]
   probe:
+    tmpfs: [/var/lib/postgresql]
     image: ${TW_DB_VERIFIED_REF:-tillweave-postgres:18.7-alpine3.25-maintenance.1}
     pull_policy: never
     depends_on:

@@ -13,7 +13,7 @@
 ```sh
 docker compose -f compose.yaml stop web
 docker compose -f compose.yaml stop api worker
-sh ops/database.sh backup "$BACKUP_PATH"
+sh scripts/database.sh backup "$BACKUP_PATH"
 ```
 
 备份记录 PostgreSQL 版本、迁移摘要、项目、镜像、角色定义和归档校验和。角色定义用 [pg_dumpall](https://www.postgresql.org/docs/18/app-pg-dumpall.html) 排除口令，仅供核对。数据库中仍有账户散列和业务数据。不得上传到版本库、普通日志或公开制品。单独验证受限备份副本可用，按组织策略管理保留与轮换。
@@ -26,12 +26,12 @@ sh ops/database.sh backup "$BACKUP_PATH"
 unset TW_DB_VERIFIED_REF
 docker compose -f compose.yaml build db &&
   docker compose -f compose.yaml up -d --no-build --pull never --wait db &&
-  sh ops/database.sh restore "$BACKUP_PATH"
+  sh scripts/database.sh restore "$BACKUP_PATH"
 ```
 
 若使用 PowerShell，构建、启动和恢复每步后检查 `$LASTEXITCODE`，构建失败必须停止，不得从旧本地标签恢复；源码脚本仍需 POSIX shell（Windows 可用 Git Bash）。
 
-先核对账户、门店权限、原始内容、两期指标、处理历史和审计，再用候选迁移服务执行升级。确认迁移历史及摘要、权限隔离、登录、采集与重算、同店差额和导出。演练遇到迁移失败要验证事务回滚且业务服务保持停止。使用 `sh db/test-recovery.sh` 在临时集群验证 021 到当前版本的恢复、故障与重试，保留合成备份。
+先核对账户、门店权限、原始内容、两期指标、处理历史和审计，再用候选迁移服务执行升级。确认迁移历史及摘要、权限隔离、登录、采集与重算、同店差额和导出。演练遇到迁移失败要验证事务回滚且业务服务保持停止。使用 `sh tests/recovery.sh` 在临时集群验证 021 到当前版本的恢复、故障与重试。退出时清理测试生成的独占合成备份，日常备份按原策略管理。
 
 ## 切换与回退
 

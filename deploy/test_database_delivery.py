@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from db.test.check_candidate import review_config
+from tests.check_candidate import review_config
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 40
@@ -22,13 +22,13 @@ class DatabaseDeliveryTest(unittest.TestCase):
         args = ["docker", "compose", "-p", "tillweave-contract-only"]
         if mode == "standalone":
             args += ["--project-directory", str(ROOT / "deploy/compose"),
-                     "-f", "deploy/compose/database.yaml", "-f", "db/test/compose.yml"]
+                     "-f", "deploy/compose/database.yaml", "-f", "tests/compose/compose.yml"]
         else:
             args += ["-f", "compose.yaml"]
             if mode in ("agent", "candidate-agent"):
                 args += ["-f", "deploy/compose/agent.yaml"]
-            if mode == "candidate-agent":
-                args += ["-f", "db/test/app.yml"]
+            if mode in ("candidate-agent", "fixture"):
+                args += ["-f", "tests/compose/app.yml"]
         for overlay in overlays:
             args += ["-f", str(overlay)]
         result = subprocess.run(args + ["config", "--format", "json"], cwd=ROOT, env=env,
@@ -49,7 +49,13 @@ class DatabaseDeliveryTest(unittest.TestCase):
     def test_single_database_recipe_is_shared_by_source_and_probe(self):
         for mode in ("base", "agent", "standalone"):
             with self.subTest(mode=mode):
-                services = self.compose(mode)["services"]
+                config = self.compose(mode)
+                services = config["services"]
+                if mode == "standalone":
+                    self.assertEqual(config["volumes"]["pgdata"],
+                                     {"name": "tillweave-contract-only_pgdata", "external": True})
+                    for service in ("migrate", "probe"):
+                        self.assertIn("/var/lib/postgresql", services[service]["tmpfs"])
                 database = services["db"]
                 self.assertEqual(Path(database["build"]["context"]).resolve(), ROOT / "deploy/docker/postgres")
                 self.assertEqual(database["build"]["dockerfile"], "Dockerfile")
@@ -64,8 +70,15 @@ class DatabaseDeliveryTest(unittest.TestCase):
     def test_exact_candidate_overlay_disables_build_and_keeps_other_config(self):
         with tempfile.TemporaryDirectory() as directory:
             overlay = Path(directory) / "candidate.yaml"
-            for mode in ("base", "candidate-agent"):
+            for mode in ("base", "candidate-agent", "fixture"):
                 baseline = self.compose(mode)
+                if mode in ("candidate-agent", "fixture"):
+                    self.assertFalse(baseline.get("volumes"))
+                    for service in ("db", "migrate"):
+                        mounts = baseline["services"][service]
+                        self.assertTrue(any(path.split(":")[0] == "/var/lib/postgresql"
+                                            for path in mounts["tmpfs"]))
+                        self.assertTrue(all(v["type"] == "bind" for v in mounts["volumes"]))
                 names = list(baseline["services"])
                 self.write_overlay(overlay, names, candidate=True)
                 actual = self.compose(mode, [overlay])

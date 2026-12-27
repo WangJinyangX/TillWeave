@@ -119,7 +119,7 @@ for (const width of [1440, 1024, 768, 390, 360]) {
       await dialog.getByRole('button',{name:'继续追问'}).click()
       await dialog.getByRole('button',{name:'把退款影响扣掉，还差多少？'}).click()
       await expect(dialog.locator('.answer')).toContainText('把退款影响扣掉')
-      await expect(dialog.locator('.answer')).toContainText('模型请求 0 次')
+      await expect(dialog.locator('.answer')).toContainText('调查服务调用尝试 0 次')
       await focusInquiry(page,dialog)
     }
     await dialog.getByRole('button', { name:'返回总览' }).click()
@@ -140,7 +140,7 @@ for (const width of [1440, 1024, 768, 390, 360]) {
     await page.getByRole('button',{name:'核对数据缺口'}).click()
     await expect(page.locator('.answer')).toContainText('已停止归因')
     await expect(page.locator('.answer')).toContainText('订单仅到 1/2')
-    await expect(page.locator('.answer')).toContainText('模型请求 0 次')
+    await expect(page.locator('.answer')).toContainText('调查服务调用尝试 0 次')
     await page.getByRole('button', { name: '切换企业' }).click()
     await page.getByRole('button', { name: '乙企业' }).click()
     await expect(page.locator('.entry').getByText('A 店', { exact: true })).toBeVisible()
@@ -666,6 +666,13 @@ test('真实补传期间旧总览导出保持原版本', async ({ page, browser 
   await lateWindows(page,submit,last)
   await lunchWindow(page,submit,last)
   await ops.close()
+})
+
+test('补齐后重算列表区分同日晚段与跨日时段', async ({ page }) => {
+  await enter(page,'operator')
+  const night = page.locator('article').filter({ hasText:'night' })
+  await expect(night.filter({ hasText:'2026-12-09 23:49:30 – 次日 00:00:00' })).toHaveCount(1)
+  await expect(night.filter({ hasText:'2026-12-09 23:40:00 – 23:49:30' })).toHaveCount(1)
 })
 
 for (const stage of ['次日','下周']) {

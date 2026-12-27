@@ -2,6 +2,8 @@
 
 from pathlib import Path
 import unittest
+import subprocess
+import sys
 
 from deploy.check_version import repository_version, verify_versions
 
@@ -15,15 +17,15 @@ class VersionTest(unittest.TestCase):
     def test_current_checkout(self):
         self.assertRegex(repository_version(Path(__file__).resolve().parents[1]), r"^v[0-9]+\.[0-9]+\.[0-9]+$")
 
-    def test_source_test_and_initialization_use_exact_jar_version(self):
+    def test_release_cli(self):
         root = Path(__file__).resolve().parents[1]
-        script = (root / "db/test.sh").read_text(encoding="utf-8")
-        self.assertIn("version=$(cat ../VERSION)", script)
-        self.assertIn('api_jar="target/api-$version.jar"', script)
-        self.assertEqual(script.count('--entrypoint java "$image" -jar "$api_jar"'), 2)
-        self.assertNotIn("0.1.0-SNAPSHOT.jar", script)
-        reference = (root / "docs/reference.md").read_text(encoding="utf-8")
-        self.assertIn('java -jar "api/target/api-$(cat VERSION).jar" --init-platform', reference)
+        version = "v" + (root / "VERSION").read_text().strip()
+        for tag, expected in ((version, 0), (version + "-rc", 1)):
+            result = subprocess.run([sys.executable, "deploy/check_version.py", tag],
+                                    cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected)
+            if not expected:
+                self.assertEqual(result.stdout.strip(), tag)
 
     def test_consistent_versions(self):
         self.assertEqual(verify_versions(VERSION, POM, PACKAGE, LOCK, "v2.3.4"), "v2.3.4")

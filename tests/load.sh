@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-export MSYS_NO_PATHCONV=1
+. tests/lifecycle.sh
 project="tillweave-load-$(openssl rand -hex 6)"
 TW_DB_ADMIN=$(openssl rand -hex 32)
 TW_DB_MIGRATE=$(openssl rand -hex 32)
@@ -21,7 +21,7 @@ compose() {
         fi
         set -- -f "${TW_IMAGE_FILE:?Set the candidate image overlay}" "$@"
     fi
-    docker compose -f compose.yaml -f db/test/app.yml "$@"
+    docker compose -f compose.yaml -f tests/compose/app.yml "$@"
 }
 verify_candidate_load() {
     set --
@@ -31,19 +31,19 @@ verify_candidate_load() {
             set -- "$@" "$service=$id"
         done
     done
-    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" load-containers "$@"
+    python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" load-containers "$@"
 }
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
-    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-fixture "$project" "${TW_IMAGE_FILE:?Set the candidate image overlay}"
+    python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" config-fixture "$project" "${TW_IMAGE_FILE:?Set the candidate image overlay}"
 fi
-python db/test/check_candidate.py preflight "$project"
-trap 'compose down' EXIT
+guard_projects "$project"
 docker info --format 'Docker {{.ServerVersion}} CPU {{.NCPU}} RAM {{.MemTotal}}'
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     compose up -d --no-build --pull never --wait --scale worker=2
     verify_candidate_load
 else
-    compose build api worker web
+    built_services="api worker web"
+    compose build $built_services
     test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
     compose up -d --no-build --pull never --wait --scale worker=2
     python -m deploy.prepare_db containers "$(compose ps -aq db)" "$(compose ps -aq migrate)"
@@ -74,7 +74,7 @@ SQL
 compose run --rm -T --no-deps --entrypoint sh \
     -v ./demo/generate.py:/app/demo/generate.py:ro \
     -v ./demo/prepare.py:/app/demo/prepare.py:ro \
-    -v ./db/test/load_seed.py:/app/load_seed.py:ro worker \
+    -v ./tests/load/load_seed.py:/app/load_seed.py:ro worker \
     -ec 'PGPASSWORD=$(cat /run/secrets/db_worker); export PGPASSWORD; exec python load_seed.py'
 compose exec -T db psql -Xq -v ON_ERROR_STOP=1 -U postgres -d tillweave <<'SQL'
 ANALYZE;
@@ -87,7 +87,7 @@ echo "Verified 90000 orders"
 TW_API_ORIGIN="http://$(compose port web 8080)"
 TW_TEST_DB=$(compose ps -q db)
 export TW_API_ORIGIN TW_TEST_DB
-python -u db/test/load_client.py
+python -u tests/load/load_client.py
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     verify_candidate_load
 fi

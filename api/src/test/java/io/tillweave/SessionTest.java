@@ -839,6 +839,7 @@ class SessionTest {
                 grant.replace("{","{\"canPublishTargets\":true,"),csrf()).statusCode());
             assertEquals(400,send(edit+"2&requestId="+UUID.randomUUID(),
                 grant.replace("{","{\"canSelectWindows\":true,"),csrf()).statusCode());
+            assertEquals(400,send(directory+"?q=a%00b",null,null).statusCode());
             var directoryRow = json.readTree(send(directory+"?q=lead",null,null).body()).get(0);
             assertEquals(2,directoryRow.get("version").asInt());
             assertEquals(ids.get(first),directoryRow.get("stores").get(0).get("id").asString());
@@ -1227,6 +1228,7 @@ class SessionTest {
                 assertEquals(1,conflicts.get("conflicts").size());
                 assertFalse(conflicts.get("complete").asBoolean());
                 String payload = "{\"requestId\":\""+UUID.randomUUID()+"\",\"input\":"+valid+",\"reason\":\"保留完整晚段\"}";
+                assertEquals(400,send(path,payload.replace("保留完整晚段","晚\\u0000段"),csrf()).statusCode());
                 var incomplete = send(path,payload.replace(valid,choice(review,0)),csrf());
                 assertEquals(400,incomplete.statusCode());
                 assertEquals("GAP",json.readTree(incomplete.body()).get("issue").asString());
@@ -1389,6 +1391,7 @@ class SessionTest {
                 {"requestId":"%s","name":"North","code":"N"}
                 """.formatted(regionRequest);
             assertEquals(400, send(path, data.replace("North"," "), csrf()).statusCode());
+            assertEquals(400, send(path, data.replace("North","N\\u0000"), csrf()).statusCode());
             var region = send(path, data, csrf());
             assertEquals(201, region.statusCode());
             var json = new JsonMapper();
@@ -1398,6 +1401,7 @@ class SessionTest {
             data = data.replace(regionRequest,UUID.randomUUID().toString());
             assertEquals(409,send(path,data,csrf()).statusCode());
             assertEquals(400,send(path+"?page=-1",null,null).statusCode());
+            assertEquals(400,send(path+"?q=a%00b",null,null).statusCode());
             assertEquals(regionId,json.readTree(send(path+"?q=north",null,null).body()).get(0).get("id").asString());
             String stores = path + "/" + regionId + "/stores";
             assertEquals(404, send(path + "/" + UUID.randomUUID() + "/stores", data, csrf()).statusCode());
@@ -1552,12 +1556,15 @@ class SessionTest {
                 {"effectiveAt":"2026-12-08T10:00:00+08:00","name":"套餐","category":"餐品","onSale":true}
                 """;
             assertEquals(400,send(createSku,meal.replace("套餐"," "),csrf()).statusCode());
+            assertEquals(400,send(createSku,meal.replace("套餐","套\\u0000餐"),csrf()).statusCode());
+            assertEquals(400,send(createSku,meal.replace("餐品","餐\\u0000品"),csrf()).statusCode());
             assertEquals(201,send(createSku,meal,csrf()).statusCode());
             assertEquals(201,send(createSku,meal,csrf()).statusCode());
             assertEquals(409,send(createSku,meal.replace("套餐","改名"),csrf()).statusCode());
             assertEquals(409,send(sku+"?requestId="+UUID.randomUUID(),meal,csrf()).statusCode());
             assertEquals(201,send(sku+"?requestId="+UUID.randomUUID(),
                 meal.replace("10:00","19:00").replace("true","false"),csrf()).statusCode());
+            assertEquals(400,send(products+"?q=a%00b",null,null).statusCode());
             var items = json.readTree(send(products+"?q=meal",null,null).body());
             assertEquals(1,items.size());
             assertEquals("MEAL",items.get(0).get("code").asString());
@@ -1658,6 +1665,10 @@ class SessionTest {
             var directory = json.readTree(send("companies/"+first+"/metrics",null,null).body());
             assertEquals(data.get("definition"),directory.get("definition"));
             assertEquals(9,directory.get("metrics").size());
+            var stockMetric = directory.get("metrics").valueStream()
+                .filter(metric -> metric.get("name").asString().equals("缺货时段")).findFirst().orElseThrow();
+            String limits = stockMetric.get("limits").asString();
+            assertTrue(limits.contains("主来源") && limits.contains("连续变动") && limits.contains("单次零库存"));
             assertEquals(1,data.get("comparable").asInt());
             assertEquals("-700.00",data.get("difference").asString());
             assertEquals("-35.71",data.get("percent").asString());
@@ -1850,6 +1861,7 @@ class SessionTest {
                 {"name":"Company","login":"owner","password":"%s"}
                 """.formatted(password);
             assertEquals(400, send(path, form.replace(password, "short"), csrf()).statusCode());
+            assertEquals(400, send(path, form.replace("Company", "A\\u0000B"), csrf()).statusCode());
             var created = send(path, form, csrf());
             assertEquals(201, created.statusCode());
             var id = UUID.fromString(new JsonMapper().readTree(created.body()).get("tenantId").asString());

@@ -30,8 +30,8 @@ class Catalog {
     record Revision(OffsetDateTime effectiveAt, String name, String category, Boolean onSale) {
         Revision {
             if (effectiveAt==null || effectiveAt.getNano()!=0 || onSale==null
-                    || name==null || name.isBlank() || name.length()>100
-                    || category==null || category.isBlank() || category.length()>100) {
+                    || name==null || name.isBlank() || name.indexOf('\0') >= 0 || name.length()>100
+                    || category==null || category.isBlank() || category.indexOf('\0') >= 0 || category.length()>100) {
                 throw new IllegalArgumentException("Invalid product version");
             }
         }
@@ -43,7 +43,7 @@ class Catalog {
     List<Item> list(@PathVariable UUID company, Principal user, HttpSession session,
                     @RequestParam(defaultValue="") String q, @RequestParam(defaultValue="0") int page) {
         access.current(session,user,company).require("ADMIN");
-        if (q.length()>100 || page<0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (q.indexOf('\0') >= 0 || q.length()>100 || page<0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return db.sql("""
             select s.code,v.name,v.category,v.on_sale,v.effective_at from tw.sku s
             cross join lateral (

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+. tests/lifecycle.sh
 project="tillweave-app-test-$(openssl rand -hex 6)"
 TW_DB_ADMIN=$(openssl rand -hex 32)
 TW_DB_MIGRATE=$(openssl rand -hex 32)
@@ -19,7 +20,7 @@ compose() {
         set -- -f "${TW_IMAGE_FILE:?Set the candidate image overlay}" \
             -f "${TW_AGENT_IMAGE_FILE:?Set the candidate Agent image overlay}" "$@"
     fi
-    docker compose -p "$project" -f compose.yaml -f deploy/compose/agent.yaml -f db/test/app.yml "$@"
+    docker compose -p "$project" -f compose.yaml -f deploy/compose/agent.yaml -f tests/compose/app.yml "$@"
 }
 verify_candidate_containers() {
     set --
@@ -28,21 +29,21 @@ verify_candidate_containers() {
         test -n "$id"
         set -- "$@" "$service=$id"
     done
-    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" containers "$@"
+    python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" containers "$@"
 }
 # Never install a cleanup trap until every project/overlay preflight succeeds.
 compose config -q
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
-    python db/test/check_candidate.py "$TW_CANDIDATE_MANIFEST" config "$project" \
+    python tests/check_candidate.py "$TW_CANDIDATE_MANIFEST" config "$project" \
         "$TW_IMAGE_FILE" "$TW_AGENT_IMAGE_FILE"
 fi
-python db/test/check_candidate.py preflight "$project"
-trap 'compose down' EXIT
+guard_projects "$project"
 if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then
     compose up --no-build --pull never -d --wait --wait-timeout 180
     verify_candidate_containers
 else
-    compose build api worker web agent
+    built_services="api worker web agent"
+    compose build $built_services
     test "$(python -m deploy.prepare_db ref)" = "$TW_DB_VERIFIED_REF"
     compose up --no-build --pull never -d --wait --wait-timeout 180
     python -m deploy.prepare_db containers "$(compose ps -aq db)" "$(compose ps -aq migrate)"

@@ -264,7 +264,7 @@ onUnmounted(() => controller.abort())
           <button v-else-if="target" @click="emit('locate',target)">查看对应明细</button>
         </div>
       </div>
-      <small>调查编号 {{ card.id }} · 模型请求 {{ card.trace.requests }} 次</small>
+      <small>调查编号 {{ card.id }} · 调查服务调用尝试 {{ card.trace.requests }} 次</small>
     </div>
   </article>
 </template>

@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../db"
 export MSYS_NO_PATHCONV=1
+case "${1:-}" in
+    ""|api|web|worker|agent|agent-scenarios) ;;
+    *) echo "Unknown integration suite" >&2; exit 2 ;;
+esac
 source_dir=$(pwd -W 2>/dev/null || pwd)
 db_image=$(cd .. && python -m deploy.prepare_db id)
 if [ "${1:-}" = worker ]; then
@@ -36,12 +40,28 @@ else
     set -- --network none
 fi
 test "$(cd .. && python -m deploy.prepare_db id)" = "$db_image"
-db=$(docker run --rm --pull never -d "$@" --tmpfs /var/lib/postgresql:uid=70,gid=70,mode=0700 \
+run_label="io.tillweave.integration=$(openssl rand -hex 16)"
+existing=$(docker ps -aq --filter "label=$run_label")
+test -z "$existing"
+cleanup() {
+    status=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    ids=$(docker ps -aq --filter "label=$run_label") || status=1
+    if [ -n "$ids" ]; then
+        docker stop -t 5 $ids >/dev/null || status=1
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+db=$(docker run --rm --label "$run_label" --pull never -d "$@" --tmpfs /var/lib/postgresql:uid=70,gid=70,mode=0700 \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=tillweave \
     -e PGDATABASE=tillweave -v "$source_dir:/db:ro" \
     "$db_image" \
     -c listen_addresses=127.0.0.1)
-trap 'docker stop -t 5 "$db" >/dev/null' EXIT
 (cd .. && python -m deploy.prepare_db containers "$db")
 docker exec "$db" sh -ec '
     for i in $(seq 1 60); do
@@ -59,7 +79,7 @@ docker exec "$db" sh -ec '
     psql -X -U tw_api -f /db/test/demo.sql
 '
 publish_demo() {
-    docker run --rm --network "container:$db" \
+    docker run --rm --label "$run_label" --network "container:$db" \
         -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
         -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
         --entrypoint python "$worker" -m demo.prepare "$@"
@@ -67,20 +87,20 @@ publish_demo() {
 if [ "$mode" = web ] || [ "$mode" = api ]; then
     publish_demo partial
     if [ "$requested" = api ] || [ "$requested" = web ]; then
-        docker run --rm --network "container:$db" \
-            -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/test/daily.py:/app/daily.py:ro" \
+        docker run --rm --label "$run_label" --network "container:$db" \
+            -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../tests/fixtures/daily.py:/app/daily.py:ro" \
             -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
             --entrypoint python "$worker" -m daily
     fi
 fi
 if [ "$mode" = worker ]; then
-    docker run --rm --network "container:$db" \
+    docker run --rm --label "$run_label" --network "container:$db" \
         -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
         -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
         "$image" worker.test_delivery worker.test_accounting worker.test_metrics \
         worker.test_publication worker.test_jobs worker.test_uploads worker.test_run
 elif [ "$mode" = api ]; then
-    docker run --rm --network "container:$db" \
+    docker run --rm --label "$run_label" --network "container:$db" \
         -e TW_TEST_CLUSTER=isolated -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
         "$image"
 fi
@@ -94,10 +114,9 @@ if [ "$mode" = web ]; then
     else
         set --
     fi
-    api=$(docker run --rm -d --network "container:$db" "$@" \
+    api=$(docker run --rm --label "$run_label" -d --network "container:$db" "$@" \
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
         --entrypoint java "$image" -jar "$api_jar")
-    trap 'docker stop -t 5 "$api" "$db" >/dev/null' EXIT
     if [ "$mode" = agent ]; then
         TW_API_ORIGIN="http://$(docker port "$db" 8080/tcp)"
         export TW_API_ORIGIN
@@ -113,13 +132,14 @@ if [ "$mode" = web ]; then
         TW_TEST_DB=$db python -u ../agent/evaluation/transitions.py
         exit 0
     fi
-    consumer=$(docker run --rm -d --network "container:$db" \
+    consumer=$(docker run --rm --label "$run_label" -d --network "container:$db" \
         -v "$source_dir/../worker:/app/worker:ro" \
         -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
         --entrypoint python "$worker" -m worker.run)
-    trap 'docker stop -t 5 "$consumer" "$api" "$db" >/dev/null' EXIT
     TW_API_ORIGIN="http://$(docker port "$db" 8080/tcp)"
     export TW_API_ORIGIN
+    TW_TEST_WEB_PORT=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+    export TW_TEST_WEB_PORT
     cd ../web
     npm test -- --grep-invert '补齐后|推进复盘|通知接手|@period'
     docker exec "$db" psql -X -U tw_api -f /db/test/assortment.sql
@@ -128,12 +148,11 @@ if [ "$mode" = web ]; then
     test_agent=$(docker build -q "$source_dir/../agent")
     TW_AGENT_TOKEN=$(openssl rand -hex 32)
     export TW_AGENT_TOKEN
-    stub=$(docker run --rm -d --network "container:$db" -e TW_AGENT_TOKEN \
-        -v "$source_dir/test/browser_model.py:/app/agent/browser_model.py:ro" \
+    stub=$(docker run --rm --label "$run_label" -d --network "container:$db" -e TW_AGENT_TOKEN \
+        -v "$source_dir/../tests/fixtures/browser_model.py:/app/agent/browser_model.py:ro" \
         --entrypoint python "$test_agent" -m agent.browser_model)
-    trap 'docker stop -t 5 "$stub" "$consumer" "$api" "$db" >/dev/null' EXIT
     docker stop -t 5 "$api" >/dev/null
-    api=$(docker run --rm -d --network "container:$db" \
+    api=$(docker run --rm --label "$run_label" -d --network "container:$db" \
         -e TW_AGENT_TOKEN -e TW_AGENT_URL=http://127.0.0.1:8000 \
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
         --entrypoint java "$image" -jar "$api_jar")
