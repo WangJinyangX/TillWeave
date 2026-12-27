@@ -1,95 +1,35 @@
 # 发布验收
 
-本页记录公开发布的工程验收事实。合成业务、真实模型请求、旧环境非生产数据恢复和实际部署状态分别说明；不公开本机路径、用户业务数据、服务口令或私有测试现场。
+## v1.1.2
 
-## v1.1.1
+[TillWeave v1.1.2](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.2) · [固定源码 e236e56](https://github.com/WangJinyangX/TillWeave/commit/e236e560176bdd0857ad84cd61838480852e6b86) · [安装与校验](deployment.md#使用预构建镜像) · [恢复步骤](recovery.md)
 
-- 正式发行与当前 Latest：[TillWeave v1.1.1](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.1)。固定源提交：[5bde118](https://github.com/WangJinyangX/TillWeave/commit/5bde1184b7e4b1417380279f55cd08b327fd4486)。正式交付仍支持 Linux/amd64；PostgreSQL 使用同版公开固定配方本地构建。
-- [PR #118](https://github.com/WangJinyangX/TillWeave/pull/118) 的 Verify 五项与 CodeQL 四项实际通过；最终主线 [Verify](https://github.com/WangJinyangX/TillWeave/actions/runs/51810973520) 五项、[CodeQL](https://github.com/WangJinyangX/TillWeave/actions/runs/51810973228) 四项通过。主线第一次 Maven Central 限流的 Stack 作业在同一精确依赖缓存实际具备后仅补验失败作业，通过业务栈及恢复验证，没有跳过必需检查。
-- [正式容器发布工作流](https://github.com/WangJinyangX/TillWeave/actions/runs/51820289918) 实际成功。发行文件见 [SHA256SUMS](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/SHA256SUMS)、[容器摘要清单](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/container-manifest.json) 与 [对应源码索引](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.1/source-materials-index-v1.1.1.json)。
+### 交付与运行
 
-### Worker 停止行为与工程影响
-
-修复旧 Worker 正常停止时默认 SIGTERM 未结束 PID1、最终被强制终止的问题。独立断网合成实验中，真实旧正式镜像空闲 Worker 停止退出 137（OOMKilled=false）。现在 Worker 监听 SIGTERM/SIGINT，观察到停止请求后不开始下一次任务领取；已经开始的领取、已获得的租约与业务事务保持原流程，超时或强制终止仍按原租约规则恢复，不能把它理解为所有停止时刻的零竞态或无限等待保证。相应测试涵盖信号、空闲退出、处理中事务完成、异常路径及原恢复边界。
-
-首页突出多门店经营证据链，普通应用默认不依赖模型，正式镜像、源码构建、可选 Agent 和维护分入部署手册。沿用 v1.1.0 已重构的目录布局与职责；未修改 API/Web/Agent 经营和鉴权实现、数据库生产迁移与镜像配方，保留其既有独立边界。测试入口补充 Worker 生命周期，35 条生产迁移均未修改。真实模型调用与合成测试继续分开记录。
-
-### 最终制品、真实获取及验收
-
-| 验收 | 实际结果 |
+| 环节 | 核验结果 |
 | --- | --- |
-| canonical 源 | 256 个 Git 原始文件内容、原模式逐件对齐；全等级漏洞、秘密与适用配置检查实际零发现 |
-| 精确候选 | 实际构建 API、Web、Worker、Agent、PostgreSQL 五个镜像，原 Trivy 0.77.0 全等级镜像漏洞/秘密检查零发现；下载或扫描前置故障按真实条件修复，并执行原门槛 |
-| 业务及旧库 | 同候选独立真实合成全栈、空库导入/重复安装、租户授权、700 元差额与缺片、恢复、迁移故障回滚及升级验证通过；41 个 Worker/数据库测试，另有 77 个 Python 测试实际通过 |
-| Worker 容器 | 新候选独立合成真实数据库场景中正常停止约 1.493 秒、退出 0、非 OOM，同一容器再启动健康；35 条迁移、37 个合成业务表行数和数据多重集指纹、队列空、HTTP 健康结果保持一致 |
-| 正式发行 | 四个应用平台 manifest、配置和有序文件系统层与上述实际候选一致；正式运行归档 162,427,217 字节，SHA-256 `7438784de190d67f1ae30e2ad56828cb1ae92054d6f807ad9917011e324c062c`；实际匿名取得十个公开附件并逐件校验，九项完整校验清单对应。四 GHCR 正式标签实际匿名拉取并验证摘要；拉取允许复用本地缓存层 |
-| 对应源与许可 | 先公开源码再分发运行制品。对照实际新旧第三方组件及层，保留使用已验证且仍公开可获取的 v1.1.0 固定对应源附件，明确文件名、URL、字节数、SHA-256 和材料映射；本项目自身是新的 canonical 源，运行归档仅含已验收 Linux/amd64 平台，不公开私有构建 attestation |
-| 真实模型 | 实际新旧 Agent 源码、API 运行类、第三方包/native 和许可材料对照，业务实现无变化；历史 v1.1.0 的 119 次实际模型请求在其适用范围内复用。本轮没有新增模型请求；新候选合成全栈独立执行，不把合成或历史结果冒充本轮调用 |
+| 源码与许可 | 源码包内 259 个文件逐一对照 Git 内容与模式。[对应源码索引](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.2/source-materials-index-v1.1.2.json)沿用 v1.1.0 的八份固定第三方材料，核对了原有内容证据、本次摘要、大小及匿名可达性。 |
+| 发布 | [发布工作流](https://github.com/WangJinyangX/TillWeave/actions/runs/52074673204) 分发已验收的 Linux/amd64 应用归档。十份附件均已匿名取得并校验，见 [SHA256SUMS](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.2/SHA256SUMS)。 |
+| 镜像 | 匿名拉取 API、Web、Worker、可选 Agent，允许复用缓存层。核对[平台清单与配置](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.2/container-manifest.json)、有序文件层及实际容器身份。数据库和迁移共用同版源码在本地构建的 PostgreSQL 镜像。 |
+| 全新安装 | 从正式附件和镜像启动空库，验证 35 条迁移、重复安装合成案例、两店权限、700 元差额、B 店缺片和重启后的读回。 |
+| 旧环境 | 在隔离环境恢复非生产旧库并重放迁移。沿用原数据卷升级，核对 37 张表的行数和内容指纹，应用登录与经营总览在重启后保持一致。 |
 
-### 发布后的停机部署与范围限制
+### 业务与模型
 
-本轮先对精确候选执行隔离合成运行、空库安装及恢复/升级验证，再确认正式制品平台身份一致，并从实际公开用户入口取得正式附件和镜像。按照保持本机日常停止的要求，发布后仅在停止态配置三个日常应用：使用 v1.1.1 不可变摘要创建 API、Web、Worker，均未启动；原数据库和迁移容器、两个实际挂载卷及网络身份未变，数据库原固定构建配方、迁移源码与现候选实际 13 个有序文件系统层一致，继续使用原安全机密绑定。配置检查与对应内容一致性核对通过。
+[工程验证](https://github.com/WangJinyangX/TillWeave/actions/runs/52071300259)涵盖 API、Web、业务栈、测试隔离与演示安装。合成环境验证了重复导入、退款、库存证据、权限隔离、数据库恢复和迁移故障回滚。Worker 正常停机约 2.38 秒，退出码为 0，同容器重启后队列和业务数据一致。
 
-本轮未再次启动真实日常环境、未重新计算当前真实业务表数据指纹、未触发真实业务或通知，也未进行发布后第二次真实全新安装或模型调用；以上同候选、正式身份及匿名取得证据不能替代特定实际环境启动验证。上版两轮真实非生产日常启动验收保持其历史归属。此处不是生产负载、其它运行平台或未知模型服务可用性的保证。
+双 Worker 在 10 家门店、90,000 笔合成订单的 600 秒负载中完成 595 项任务。总览、下钻和导出的 p95 分别约为 71、58 和 51 毫秒。负载、停机与恢复使用[前一候选](https://github.com/WangJinyangX/TillWeave/compare/1db918b98ffe34bd9561810148ecc1dcf7b48a28...v1.1.2)，五张最终镜像的有序文件层相同，运行配置仅更新提交标识。合成结果不能预测生产容量。
 
-## v1.1.0
+真实模型只使用隔离合成数据，按场景分段验收。首次退款组遇到上游失败，缺少 HTTP 细节与可计量用量，补验通过。首次取消的组合断言失败，缺失的请求数和用量无法追补。[修正观察时序](https://github.com/WangJinyangX/TillWeave/pull/123)后，最终候选在一次请求后返回 `cancelled`，引用为空。撤权、停用与事实引用另行复验。以上为功能和引用检查，未作人工效果评分。
 
-- 正式发行：[TillWeave v1.1.0](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.1.0)。
-- 对应源提交：[db90ec6](https://github.com/WangJinyangX/TillWeave/commit/db90ec6feab1dac97aeee8a62e03afdf9328d466)。
-- 主线检查：[Verify 51542004823](https://github.com/WangJinyangX/TillWeave/actions/runs/51542004823)，最终适用检查 9/9 通过。
-- 正式容器发布：[Publish validated containers 51561951337](https://github.com/WangJinyangX/TillWeave/actions/runs/51561951337)。
+### 构建与检查范围
 
-### 工程重构与构建
+[四项 CodeQL 分析](https://github.com/WangJinyangX/TillWeave/actions/runs/52071300086)及五项工程检查通过。Trivy 0.77.0 的源码报告覆盖 98 条依赖记录和七份 Dockerfile 的 189 项配置检查，源码与五张最终运行镜像的现有报告均无发现。
 
-- 根目录保留完整应用的 `compose.yaml` 默认入口，数据库和可选 Agent 编排归入 `deploy/compose/`，数据库共享构建配方、原始许可和固定输入放在 `deploy/docker/postgres/`。服务专属 Dockerfile 跟随 API、Web、Worker、Agent。
-- Web 界面按报表、组织、数据导入、调查和跟进工作区域归类，保留原业务功能。API 独立本地无状态健康接口；调查证据的必需工具与下一步判断整理到独立策略类，仍按原权限和证据范围约束。Agent 验收脚本集中于 `agent/evaluation/`，普通应用测试与真实模型效验区分。
-- 增加统一 VERSION 校验、候选镜像与 Compose 隔离身份守卫、数据库构建和扫描准备、Maven 依赖扫描缓存与对应轮包源材料核验。全等级扫描、源和候选身份验证保持强制；正式容器发布使用已经验收的固定归档，不重新生成另一套运行制品。
-- 从 v1.0.0 到正式源提交的完整差异包含上述工程组织、应用源码、验证和构建交付的调整；35 条既有数据库迁移文件未重写，历史迁移摘要继续用于验证恢复与升级。
+API 用 Maven 3.9.16 与 JDK 21 构建 JAR，交付层使用 Temurin JRE 21。Web 用 Node 24.24.0 生成静态文件，由 nginx 提供服务。PostgreSQL 的下载、编译和运行阶段使用同一固定基础镜像，最终层安装四个 APK、编译得到的 gosu 及许可文件。Worker 和 Agent 各使用单阶段 Python 镜像。
 
-### 安全检查、源码与镜像交付
-
-| 验收 | 实际结果 |
-| --- | --- |
-| canonical 源 | 253 个 Git 原始文件和原模式逐件对齐；原配置检查 189 项通过，未发现漏洞、秘密或失败配置 |
-| 标准最终候选 | API、Web、Worker、Agent 和本地数据库的原全等级镜像漏洞/秘密扫描实际零发现 |
-| 独立全新安装数据库 | 从同版公开源码标准构建；与原候选 13 个有序文件系统层一致，只有 Compose 构建元标签不同，独立原全等级镜像扫描再次零发现 |
-| 正式运行附件及镜像 | 四个 Linux/amd64 平台镜像，实际公开匿名获源附件、运行归档与四 GHCR 镜像；平台配置和有序文件系统层与验收候选一致 |
-| 对应源码与许可 | 全部分发层实际组件归属、上游原始许可及对应源按公开索引交付；来源先于运行制品公开，附校验值 |
-
-固定摘要与归档校验见 [container-manifest.json](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/container-manifest.json)、[SHA256SUMS](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/SHA256SUMS) 和 [source-materials-index-v1.1.0.json](https://github.com/WangJinyangX/TillWeave/releases/download/v1.1.0/source-materials-index-v1.1.0.json)。数据库仍由同标签源码的固定 PostgreSQL 配方在本地构建，不作为第五个 GHCR 镜像发布。上述扫描是本次候选实际结果，不承诺未来依赖或漏洞数据库状态始终不变。
-
-### 全新安装与合成业务
-
-从公开 canonical 源、匿名固定摘要镜像和下载的发行 Compose 附件操作；使用独立 project、卷、端口和合成账户。实际执行默认数据库、迁移、API、Web、Worker 启动，并独立启动可选 inert Agent 配置（不调用外部模型）。
-
-| 合成环节 | 实际确认 |
-| --- | --- |
-| 初始化 | 空库启动、35 条迁移逐源码摘要、数据库非 root、健康与未登录请求、角色连接与权限 |
-| 演示导入 | 首次样例导入成功；再次导入保留同样指标数，无重复数据 |
-| 经营分析 | 净额差异 -700.00、可比门店 1、授权范围 2 个门店和缺批场景；下钻商品证据与 CSV 导出通过 |
-| Agent 独立性 | 可选服务健康、不调用 provider；停止 Agent 后普通 API 保持可用 |
-| 隔离重启 | 迁移摘要、合成账户/租户/指标数量及经营差额保持一致 |
-
-独立合成项目使用既有公开镜像执行上述检查；没有启用真实外部业务或真实用户数据。全新安装验证中私有验收辅助器的触发顺序和客户端生命周期问题已据实修正并补完剩余步骤，不把整个过程声称为一次无中断执行。
-
-### 性能与真实模型覆盖
-
-- 600 秒混合负载：合成 90,000 个订单、10 个门店，60 次采样；overview、drill、export 的实际 p95 分别约 19.94 ms、21.56 ms、12.15 ms。此负载结果来自已验证候选，最终标准构建实际有序层及相应运行配置一致后复核使用。合成结果不等同于真实生产容量。
-- 真实模型：实际 40 个矩阵场景成功、12 个预期数据缺口、9 个权限边界；另补原未执行的转换/场景阶段，8 个成功、2 个拒绝、1 个取消。合计 119 次实际记录请求。原完整序列因测试入口默认数据库名错误终止；修复后只补未执行阶段，使用分段真实证据，不声称一次完整全序列通过。
-- 模型验证关注可追踪证据、权限和数据缺口；代表场景结果不承诺其它模型、未知输入或实际生产效果。普通 CI 合成/模拟与真实模型请求不混作同一指标。
-
-### 恢复、已有环境升级与限制
-
-旧数据的离线冷复制与独立逻辑恢复已实际验证，逐文件、业务表数据指纹、结构、迁移摘要、角色权限与序列核对一致。现有非生产环境的数据库及迁移服务实际运行、完成数据与原角色认证读回后正常停止；三个日常应用使用正式不可变镜像创建，保持原停止状态，未主动启动真实历史任务、通知或实际 Agent。完整应用实际运行通过上述全新合成安装验证。
-
-### 发布后本机启动复验（2026-12-24）
-
-第一次日常直接启动因环境型数据库机密未成功注入 API/Worker 而失败，并未误判为数据库损坏。保持原合法持久化数据、原网络与正式固定镜像，在本机为各服务采用各自受限的只读机密文件方式后，进行了两轮默认 Compose CLI 启动与停止验证（未模拟 Docker Desktop 点击）。两轮实际启动均退出 0，四个常驻服务健康、迁移退出 0，API 健康接口 HTTP 204、首页 HTTP 200；44 个业务表的原行数及多重集指纹与核对基线一致，35 条迁移、重算和上传待处理队列均为 0，真实数据卷、迁移匿名卷与项目网络未改变。测试未调用外部模型、触发真实交易或通知。发生机密注入条件的整改属于该本机非生产部署，不改变 v1.1.0 正式源码或发行镜像，也不是对所有新安装的机密配置通用保证。
-
-两轮结束后的日常环境按用户要求保持停止。用户主动停止不是服务启动失败；旧 Worker 在正常空队列停机观察到 exit 137、OOMKilled=false，后来在同一真实正式镜像的独立断网合成 PID1 空队列实验可复现（SIGTERM 默认处理、Docker 等到停止期限后终止）。这是正常停止的生命周期缺口，不是当前日常数据损坏或启动故障。后续修复和来源、重新验收结果按其正式补丁版本另行记录，不回填到 v1.1.0 发布前验收。
-
-完整恢复与升级原则见 [数据库升级与恢复](recovery.md)。公开安装测试未覆盖除 Linux/amd64 外的全部运行平台，也未涵盖任意生产规模、所有模型提供商或全部真实外部渠道。原上游历史构建未固定工具链 clone 和历史日志缺失的来源限制在公开源材料索引中明确记载。
+最终构建复用了缓存。基础镜像原始层、Maven 与 Node 构建环境、数据库下载和编译阶段及测试镜像缺少独立安全报告。部分构建插件和开发依赖未列入源码报告，这些工具会影响构建输出，不能从成品检查推断其安全状态。
 
 ## 历史发行
 
-[v1.0.0](https://github.com/WangJinyangX/TillWeave/releases/tag/v1.0.0) 使用前一版部署布局。查询该版交付与使用说明请以对应标签 [README](https://github.com/WangJinyangX/TillWeave/blob/v1.0.0/README.md) 和原发行附件为准。本页不将 v1.1.0 的重验结果倒填为历史版本验收。
+[v1.1.1](https://github.com/WangJinyangX/TillWeave/blob/v1.1.2/docs/release-acceptance.md#v111) · [v1.1.0](https://github.com/WangJinyangX/TillWeave/blob/v1.1.2/docs/release-acceptance.md#v110) · [v1.0.0](https://github.com/WangJinyangX/TillWeave/blob/v1.0.0/README.md)
