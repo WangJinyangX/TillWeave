@@ -28,6 +28,17 @@ class WebClosureTest(unittest.TestCase):
             with self.subTest(row=row),self.assertRaises(ValueError): c.reconstruct_compiled(log(row,lib),meta)
         with self.assertRaisesRegex(ValueError,"ambiguous"): c.reconstruct_compiled(log(cargo,lib,lib),meta)
 
+    def test_raw_host_and_target_variants_and_compiled_material_are_both_required(self):
+        selected=[["suite","1.0",[""]],["part","2.0",["alloc,std","std"]]]
+        compiled=[["suite","1.0",[[]]],["part","2.0",[["std"],["alloc","std"],["std"]]]]
+        declared={("part","2.0"):"a"*64,("linux-only","3.0"):"b"*64}
+        fetched={"part-2.0.crate":{"name":"part","version":"2.0"}}
+        c.verify_compiled_inputs(selected,compiled,declared,fetched)
+        with self.assertRaisesRegex(ValueError,"feature variants"):
+            c.verify_compiled_inputs(selected,[compiled[0],["part","2.0",[["alloc","std"]]]],declared,fetched)
+        with self.assertRaisesRegex(ValueError,"registry archive"):
+            c.verify_compiled_inputs(selected,compiled,declared,{"linux-only-3.0.crate":{"name":"linux-only","version":"3.0"}})
+
     def test_pagination_keeps_originals_and_separate_ecosystems(self):
         calls=[]
         def request(rows):

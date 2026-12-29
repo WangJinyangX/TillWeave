@@ -49,6 +49,19 @@ def reconstruct_compiled(log, workspace_metadata):
     return [[n,v,fs] for (n,v),fs in sorted(observed.items())]
 
 
+def verify_compiled_inputs(selected, emitted, declared, fetched):
+    """Recheck feature variants and registry material using the raw compiler output."""
+    def normalize(items):
+        return {tuple(sorted(item)) for item in items}
+    wanted={(n,v):normalize(x.split(",") if x else () for x in variants) for n,v,variants in selected}
+    built={(n,v):normalize(variants) for n,v,variants in emitted}
+    if len(wanted)!=len(selected) or len(built)!=len(emitted) or wanted!=built:
+        raise ValueError("Actual compiler package or host/target feature variants differ")
+    material={(r["name"],r["version"]) for r in fetched.values()}
+    if not (set(built) & set(declared)) <= material:
+        raise ValueError("Missing actual compiled registry archive")
+
+
 def checked(proof, config, expected_abi, source):
     recipe=json.loads((source/"web/native-css/materials.json").read_bytes())
     record=json.loads((proof/"receipt.json").read_bytes())
@@ -73,6 +86,7 @@ def checked(proof, config, expected_abi, source):
     if any(r["compiled"]!=((r["name"],r["version"]) in output) or len(r["sha256"])!=64 or name!=f"{r['name']}-{r['version']}.crate" for name,r in own.items()):
         raise ValueError("Physical compiler source role differs")
     declared={(r["name"],r["version"]):r["checksum"] for r in tomllib.loads((proof/"Cargo.lock").read_text(encoding="utf8"))["package"] if "checksum" in r}
+    verify_compiled_inputs(selected,emitted,declared,own)
     if digest(proof/"Cargo.lock")!=recipe["lockAfter"] or any(declared.get((r["name"],r["version"]))!=r["sha256"] for r in own.values()):
         raise ValueError("Physical archives differ from the complete maintained registry lock")
     for n,v,fs in emitted:
