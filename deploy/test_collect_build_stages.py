@@ -7,6 +7,48 @@ ROOT=Path(__file__).resolve().parents[1]
 SOURCE="a"*40
 
 class BuildCoverageTest(unittest.TestCase):
+    def test_exact_export_edges_not_just_sibling_bakes(self):
+        targets,_=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
+        self.assertEqual(targets["api"]["target"].get("contexts"),{"build":"target:api-build"})
+        self.assertEqual(targets["web"]["target"].get("contexts"),{"build":"target:web-build"})
+        self.assertEqual(targets["db-compiler"]["target"].get("contexts"),{"fetch":"target:db-fetch"})
+        self.assertEqual(targets["db"]["target"].get("contexts"),{"fetch":"target:db-fetch","compiler":"target:db-compiler"})
+        self.assertNotIn("contexts",targets["db-fetch"]["target"])
+
+    def test_edge_records_compare_renamed_roots_and_reject_content_changes(self):
+        from deploy.stage_edges import compare, file_inventory
+        import io, tarfile
+        def archive(root,items):
+            f=io.BytesIO()
+            with tarfile.open(fileobj=f,mode="w") as tar:
+                for suffix,raw in items:
+                    item=tarfile.TarInfo(root+suffix);item.size=len(raw)
+                    tar.addfile(item,io.BytesIO(raw))
+            f.seek(0)
+            return file_inventory(f)
+        a=archive("old",[("/a",b"one"),("/b",b"two")])
+        self.assertEqual(compare(a,archive("new",[("/a",b"one"),("/b",b"two")]))["files"],2)
+        for items in [[("/a",b"one")],[("/a",b"one"),("/b",b"changed")]]:
+            with self.assertRaises(ValueError):compare(a,archive("new",items))
+        with self.assertRaises(ValueError):archive("root",[("/a",b"x"),("/a",b"x")])
+
+    def test_inert_inspection_removes_only_its_own_container_and_anonymous_volumes(self):
+        from unittest.mock import patch
+        from deploy.stage_edges import inert
+        digest="sha256:"+"9"*64
+        cid="3"*64
+        with patch("deploy.stage_edges.subprocess.check_output",return_value=cid) as create, patch("deploy.stage_edges.subprocess.run") as remove:
+            with self.assertRaisesRegex(ValueError,"demo"):
+                with inert(digest) as seen:
+                    self.assertEqual(seen,cid)
+                    raise ValueError("demo")
+            self.assertIn("--read-only",create.call_args.args[0])
+            self.assertEqual(remove.call_args.args[0],["docker","rm","-v",cid])
+        with patch("deploy.stage_edges.subprocess.check_output") as create:
+            with self.assertRaises(ValueError):
+                with inert("tag:latest"):pass
+            create.assert_not_called()
+
     def test_all_actual_stages_and_test_recipes_must_be_named(self):
         targets,bases=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
         self.assertEqual(set(targets),{"api-build","api","api-test","web-build","web","db-fetch","db-compiler","db","worker","worker-test","agent"})

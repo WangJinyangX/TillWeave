@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from deploy import inspect_candidate as inspect
 from deploy.seal_maven_inputs import sealed_seed
+from deploy.stage_edges import verify_copies
 
 RECIPES = {
     "api": ("api", "Dockerfile", ("build", None)),
@@ -73,6 +74,13 @@ def plan(root, source, version, seed):
                                  "org.opencontainers.image.version":version}}
             if stage:
                 target["target"] = stage
+            # Override the Dockerfile's named COPY/RUN mount with that very target in this Bake invocation.
+            # Merely requesting the stages as sibling builds does not establish this edge.
+            edges = {"api":{"build":"target:api-build"},"web":{"build":"target:web-build"},
+                     "db-compiler":{"fetch":"target:db-fetch"},
+                     "db":{"fetch":"target:db-fetch","compiler":"target:db-compiler"}}
+            if key in edges:
+                target["contexts"] = edges[key]
             if component == "api-test":
                 target["contexts"] = {"mavenrepo":str(seed.resolve())}
             targets[key] = {"target":target,"recipe":f"{context}/{file}",
@@ -93,14 +101,14 @@ def image_info(ref, expected=None):
 
 def docker_cp(ref, source, dest):
     # Only an inert container created by this invocation; never start or target daily containers.
-    cid = capture(["docker","create","--network","none",ref]).decode().strip()
+    cid = capture(["docker","create","--network","none","--read-only","--label","io.tillweave.purpose=release-input-inspection","--entrypoint","/bin/true",ref]).decode().strip()
     if not re.fullmatch("[0-9a-f]{64}",cid):
         raise ValueError("invalid scratch container identity")
     try:
         dest.mkdir()
         subprocess.run(["docker","cp",f"{cid}:{source}/.",str(dest)], check=True)
     finally:
-        subprocess.run(["docker","rm",cid], check=True)
+        subprocess.run(["docker","rm","-v",cid], check=True)
 
 
 def check_packaged_jars(application, repository):
@@ -228,6 +236,8 @@ def main(scanner, out, version):
             raise ValueError(f"missing actual exported config digest: {key}")
         results[key]=scan_image(key,definition["target"]["tags"][0],digest)
         save(out/(key+".receipt.json"),results[key])
+    edge_records = verify_copies(results,version)
+    save(out/"copied-build-edges.json",edge_records)
     # Inspect both caches captured by the exact build stages. Their union alone is not the runtime classpath.
     for name,stage,path in (("test-resolver","api-test","/repo"),("build-resolver","api-build","/resolved")):
         resolver=out/name
@@ -251,6 +261,7 @@ def main(scanner, out, version):
          "platform":"linux/amd64","sourceArchiveSha256":file_sha(files),"buildMetadataSha256":file_sha(meta),
          "runtimeIdentitiesSha256":file_sha(out/"runtime-identities.json"),
          "packagedLibrariesSha256":file_sha(out/"packaged-runtime-libs.json"),
+         "copiedBuildEdgesSha256":file_sha(out/"copied-build-edges.json"),
          "results":results,"promotionAllowed":False,"licenseAndSourceReviewRequired":True})
     return int(any(entry["scan"]["status"]!="clear" for entry in results.values()))
 
