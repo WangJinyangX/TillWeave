@@ -4,9 +4,18 @@ import tempfile
 import unittest
 from pathlib import Path
 import seal_reports as sr
+import host_node
 
 
 class HostedReceipts(unittest.TestCase):
+    def test_ubuntu_diversion_is_not_an_owner(self):
+        line="diversion by libc6:amd64 from: /lib64/ld-linux-x86-64.so.2"
+        out=host_node.parse_dpkg_owners([line,"libc6:amd64: /usr/lib64/ld-linux-x86-64.so.2"])
+        self.assertEqual(out["owners"],["libc6:amd64"])
+        self.assertEqual(out["diversions"],[line])
+        self.assertEqual(out["paths"][0]["path"],"/usr/lib64/ld-linux-x86-64.so.2")
+        with self.assertRaises(ValueError):host_node.parse_dpkg_owners(["unknown metadata"])
+
     def test_aggregate_must_have_exact_originals(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)

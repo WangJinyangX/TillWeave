@@ -13,6 +13,21 @@ class WebClosureTest(unittest.TestCase):
             self.assertIn(["python3","/recipe/build_binding.py","/build/source.zip","/build/source",
                            "--abi",abi,"--evidence","/out/proof","--output","/out/lightningcss.node"],calls)
 
+    def test_raw_emitted_features_and_source_paths_are_reconstructed(self):
+        wp="path+file:///build/source/node#lightningcss_node@0.1.0"
+        meta={"packages":[{"id":wp,"name":"lightningcss_node","version":"0.1.0","manifest_path":"/build/source/node/Cargo.toml"}]}
+        cargo={"reason":"compiler-artifact","package_id":"registry+https://github.com/rust-lang/crates.io-index#unit@1.0.0",
+               "manifest_path":"/build/cargo/registry/src/index-123/unit-1.0.0/Cargo.toml",
+               "features":["std"],"target":{"crate_types":["rlib"]},"filenames":[]}
+        lib={"reason":"compiler-artifact","package_id":wp,"manifest_path":"/build/source/node/Cargo.toml","features":[],
+             "target":{"crate_types":["cdylib"]},"filenames":["/build/target/x/release/liblightningcss.so"]}
+        def log(*rows):return "\n".join(json.dumps(r) for r in rows).encode()
+        self.assertEqual(c.reconstruct_compiled(log(cargo,{**cargo,"features":["std","alloc"]},lib),meta),
+                         [["lightningcss_node","0.1.0",[[]]],["unit","1.0.0",[["std"],["alloc","std"]]]])
+        for row in ({**cargo,"manifest_path":"/other/unit/Cargo.toml"},{**cargo,"package_id":"registry+https://example.invalid#unit@1.0.0"}):
+            with self.subTest(row=row),self.assertRaises(ValueError): c.reconstruct_compiled(log(row,lib),meta)
+        with self.assertRaisesRegex(ValueError,"ambiguous"): c.reconstruct_compiled(log(cargo,lib,lib),meta)
+
     def test_pagination_keeps_originals_and_separate_ecosystems(self):
         calls=[]
         def request(rows):

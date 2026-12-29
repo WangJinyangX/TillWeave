@@ -5,6 +5,10 @@ This report distinguishes raw matches from later independent applicability revie
 """
 import hashlib
 import json
+import re
+import tomllib
+from collections import defaultdict
+from deploy.stage_edges import inert, from_container
 from pathlib import Path
 import urllib.request
 
@@ -17,6 +21,32 @@ def digest(path):
 def dump(path,value):
     with path.open("x",encoding="utf8") as f:
         json.dump(value,f,sort_keys=True,indent=2);f.write("\n")
+
+
+def reconstruct_compiled(log, workspace_metadata):
+    workspace={row["id"]:(row["name"],row["version"],row["manifest_path"]) for row in workspace_metadata["packages"]}
+    observed=defaultdict(list);cdylib=[]
+    for n,line in enumerate(log.splitlines()):
+        row=json.loads(line)
+        if row["reason"]!="compiler-artifact":continue
+        ident=row["package_id"]; manifest=row["manifest_path"]
+        if ident in workspace:
+            name,version,path=workspace[ident]
+            if manifest!=path:raise ValueError("Compiler workspace path differs from metadata")
+        else:
+            parsed=re.fullmatch(r"registry\+https://github\.com/rust-lang/crates\.io-index#([a-zA-Z0-9_+-]+)@([0-9][0-9A-Za-z.+-]*)",ident)
+            if not parsed:raise ValueError("Unexpected actual Cargo package identity")
+            name,version=parsed.groups()
+            if not re.fullmatch(r"/build/cargo/registry/src/[^/]+/"+re.escape(name+"-"+version)+r"/Cargo\.toml",manifest):
+                raise ValueError("Registry manifest differs from compiler package identity")
+        features=row["features"]
+        if not isinstance(features,list) or any(not isinstance(x,str) for x in features):
+            raise ValueError("Incomplete compiler feature row")
+        observed[name,version].append(sorted(features))
+        if name=="lightningcss_node" and "cdylib" in row["target"]["crate_types"]:
+            cdylib.extend([p for p in row["filenames"] if p.startswith("/build/target/") and p.endswith(".so")])
+    if len(cdylib)!=1: raise ValueError("Actual compiled output identity missing or ambiguous")
+    return [[n,v,fs] for (n,v),fs in sorted(observed.items())]
 
 
 def checked(proof, config, expected_abi, source):
@@ -35,12 +65,21 @@ def checked(proof, config, expected_abi, source):
     graphhash=hashlib.sha256(json.dumps(selected,separators=(",",":")).encode()).hexdigest()
     if graphhash!=recipe["normalBuildGraphSHA256"] or len(selected)!=recipe["normalBuildSelected"]:
         raise ValueError("Wrong compiler resolver graph")
-    output={(n,v) for n,v,_ in record["actualCompiled"]}
+    emitted=reconstruct_compiled((proof/"compiler.jsonl").read_bytes(),json.loads((proof/"cargo-metadata.json").read_bytes()))
+    if record["actualCompiled"]!=emitted:raise ValueError("Original compiler output differs from declared record")
+    output={(n,v) for n,v,_ in emitted}
     if output!={(n,v) for n,v,_ in selected} or not own:
         raise ValueError("Actual compiled/selected differ")
     if any(r["compiled"]!=((r["name"],r["version"]) in output) or len(r["sha256"])!=64 or name!=f"{r['name']}-{r['version']}.crate" for name,r in own.items()):
         raise ValueError("Physical compiler source role differs")
-    return {"config":config,"abi":expected_abi,"nativeSHA256":record["nativeSha256"],"receiptSHA256":digest(proof/"receipt.json"),
+    declared={(r["name"],r["version"]):r["checksum"] for r in tomllib.loads((proof/"Cargo.lock").read_text(encoding="utf8"))["package"] if "checksum" in r}
+    if digest(proof/"Cargo.lock")!=recipe["lockAfter"] or any(declared.get((r["name"],r["version"]))!=r["sha256"] for r in own.values()):
+        raise ValueError("Physical archives differ from the complete maintained registry lock")
+    for n,v,fs in emitted:
+        if n=="rkyv" and any(row!=recipe["unchangedRkyvFeatures"] for row in fs):
+            raise ValueError("Original compiler reports different rkyv features")
+    return {"config":config,"abi":expected_abi,"declared":sorted([n,v] for n,v in declared),
+            "compiledRegistry":sorted([n,v] for n,v in output if (n,v) in declared),"nativeSHA256":record["nativeSha256"],"receiptSHA256":digest(proof/"receipt.json"),
             "actualFetched":len(own),"actualCompiled":len(output),"packages":sorted([r["name"],r["version"]] for r in own.values())}
 
 
@@ -89,7 +128,11 @@ def collect(root, out, images, copy):
         key="web-css-"+abi; dest=out/(key+"-compiler-inputs");config=images[key]["id"]
         copy(config,"/out/proof",dest)
         data=checked(dest,config,abi,root);provenance[abi]=data
-        coords.update(("crates.io",n,v) for n,v in data["packages"])
+        with inert(config) as ident:
+            physical=from_container(ident,"/out/lightningcss.node")
+        if set(physical)!={"."} or physical["."][1]!=data["nativeSHA256"]:
+            raise ValueError("Actual compiled ELF differs in exported candidate image")
+        coords.update(("crates.io",n,v) for n,v in data["declared"])
     web=out/"web-actual-locked-inputs";copy(images["web-build"]["id"],"/proof",web)
     original=json.loads((web/"upstream.json").read_bytes());modified=json.loads((web/"modified.json").read_bytes())
     if original["lockSha256"]!=digest(root/"web/package-lock.json") or modified["fullOriginalInventorySha256"]!=digest(web/"upstream.json") or modified["modifiedNativeSha256"]!=provenance["musl"]["nativeSHA256"] or modified["compiledReceiptSha256"]!=provenance["musl"]["receiptSHA256"]:
@@ -101,6 +144,16 @@ def collect(root, out, images, copy):
             name=path.rsplit("node_modules/",1)[-1]
             coords.add(("npm",name,package["version"]))
     findings=audit(sorted(coords),out/"web-actual-tool-osv")
+    # Keep every raw match. The independent review can now distinguish an actually
+    # compiled crate from a downloaded archive or an unselected lock entry.
+    roles={}
+    for eco,n,v,_ in findings["rawFindings"]:
+        nv=[n,v]
+        if eco=="crates.io":
+            roles[n+"@"+v]={abi:{"declared":nv in r["declared"],"fetched":nv in r["packages"],"compiled":nv in r["compiledRegistry"]} for abi,r in provenance.items()}
+        else:
+            roles["npm:"+n+"@"+v]={"declared":True,"actuallyInstalledInMuslBuild":any((r["name"],r["version"])==(n,v) for r in original["packages"])}
+    findings["inputRoles"]=roles
     result={"sourceInputs":provenance,"originalWebInventorySHA256":digest(web/"upstream.json"),
             "modifiedBindingReceiptSHA256":digest(web/"modified.json"),"knownAdvisories":findings}
     public=out/"web-actual-tool-closure.json";dump(public,result)

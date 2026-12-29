@@ -65,7 +65,9 @@ jobs:
           raw="$RUNNER_TEMP/tw-css-compiler"
           inputs="$RUNNER_TEMP/tw-private-web-originals"
           mkdir -p "$inputs/node" "$inputs/upstream" "$inputs/compiler"
-          if test -f "$RUNNER_TEMP/tillweave-node/node-tool.json"; then cp "$RUNNER_TEMP/tillweave-node/node-tool.json" "$inputs/node/"; fi
+          for name in node-tool.json core-feed.json release-index.json; do
+            if test -f "$RUNNER_TEMP/tillweave-node/$name"; then cp "$RUNNER_TEMP/tillweave-node/$name" "$inputs/node/"; fi
+          done
           for name in host-platform.json upstream.json modified.json native-cases.json docker-build.log browser.json; do
             if test -f "$raw/$name"; then cp "$raw/$name" "$inputs/upstream/"; fi
           done
