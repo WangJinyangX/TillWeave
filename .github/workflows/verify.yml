@@ -11,30 +11,80 @@ permissions:
 jobs:
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
-          package-manager-cache: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
-      - run: npm ci --ignore-scripts
+      - name: Provision the official test Node executable without unrelated npm tools
+        run: python3 web/locked-tool/host_node.py "$RUNNER_TEMP/tillweave-node"
+      - name: Build source-identified CSS tool for the runner ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw="$RUNNER_TEMP/tw-css-compiler"
+          mkdir "$raw"
+          docker buildx build --progress=plain --platform linux/amd64 --target css-gnu --load --iidfile "$raw/image-id" web > "$raw/docker-build.log" 2>&1 || { echo "Native build failed; controlled diagnostics will be sealed."; exit 1; }
+          cid=$(docker create --network none --read-only --entrypoint /bin/true "$(cat "$raw/image-id")")
+          trap 'docker rm -v "$cid" >/dev/null' EXIT
+          docker cp "$cid:/out/." "$raw"
+          test -s "$raw/proof/receipt.json"
+      - name: Use an isolated browser installation for this hosted job
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/tw-playwright-browsers" >> "$GITHUB_ENV"
+      - name: Verify and materialize locked public packages for the actual runner platform
         working-directory: web
-      - run: npm run build
-        working-directory: web
-      - run: npx playwright install --with-deps chromium --only-shell
-        working-directory: web
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw="$RUNNER_TEMP/tw-css-compiler"
+          node locked-tool/platform.mjs > "$raw/host-platform.json"
+          python3 locked-tool/install.py --project . --platform "$raw/host-platform.json" --work "$raw/materials" --inventory "$raw/upstream.json"
+          python3 native-css/install_binding.py . "$raw/lightningcss.node" "$raw/proof" "$raw/upstream.json" "$raw/modified.json"
+          node native-css/check_binding.mjs node_modules/lightningcss-linux-x64-gnu/lightningcss.linux-x64-gnu.node > "$raw/native-cases.json"
+          node locked-tool/run.mjs build
+          node locked-tool/run.mjs install-chromium
+          node locked-tool/browser_evidence.mjs "$raw/browser.json"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: api/target/maven-dependencies
           key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
       - uses: ./.github/actions/prepare-database
       - run: sh tests/integration.sh web
+      - name: Seal actual hosted tool originals, including available evidence on failure
+        if: ${{ always() }}
+        env:
+          JOB_OUTCOME: ${{ job.status }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          raw="$RUNNER_TEMP/tw-css-compiler"
+          inputs="$RUNNER_TEMP/tw-private-web-originals"
+          mkdir -p "$inputs/node" "$inputs/upstream" "$inputs/compiler"
+          if test -f "$RUNNER_TEMP/tillweave-node/node-tool.json"; then cp "$RUNNER_TEMP/tillweave-node/node-tool.json" "$inputs/node/"; fi
+          for name in host-platform.json upstream.json modified.json native-cases.json docker-build.log browser.json; do
+            if test -f "$raw/$name"; then cp "$raw/$name" "$inputs/upstream/"; fi
+          done
+          if test -f "$raw/image-id"; then cp "$raw/image-id" "$inputs/upstream/image-id.txt"; fi
+          python3 -c 'import json,os; print(json.dumps({k:os.environ[k] for k in ("GITHUB_SHA","PR_HEAD","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_REPOSITORY")}))' > "$inputs/upstream/source.json"
+          for name in rustc.txt cargo.txt normal-build-tree.txt selected-public.json physical-crates.json compiler.jsonl cargo-metadata.json Cargo.lock LICENSE receipt.json; do
+            if test -f "$raw/proof/$name"; then cp "$raw/proof/$name" "$inputs/compiler/"; fi
+          done
+          python3 web/locked-tool/seal_reports.py seal --source "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --state "$JOB_OUTCOME" --reports "$inputs" --out "$RUNNER_TEMP/tw-sealed-web"
+      - name: Retain ciphertext and minimal identity receipt only
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: tillweave-web-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/tw-sealed-web/originals.cms
+            ${{ runner.temp }}/tw-sealed-web/receipt.json
+          if-no-files-found: error
+          retention-days: 7
 
   api:
     runs-on: ubuntu-latest
@@ -82,7 +132,9 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --require-hashes -r agent/requirements.txt
-      - run: python -m unittest demo.test_generate worker.test_quality tests.test_check_candidate worker.test_wheel_sources deploy.test_inspect_candidate deploy.test_collect_build_stages deploy.test_oci_stage deploy.test_database_delivery deploy.test_prepare_db deploy.test_version deploy.test_prepare_maven_scan_cache agent.evaluation.test_candidate_guard tests.test_agent_candidate tests.test_store_coverage_packet
+      - run: python -m unittest demo.test_generate worker.test_quality tests.test_check_candidate worker.test_wheel_sources deploy.test_inspect_candidate deploy.test_collect_build_stages deploy.test_web_tool_closure deploy.test_oci_stage deploy.test_database_delivery deploy.test_prepare_db deploy.test_version deploy.test_prepare_maven_scan_cache agent.evaluation.test_candidate_guard tests.test_agent_candidate tests.test_store_coverage_packet
+      - run: python -B -m unittest discover -s web/native-css -p "test_*.py"
+      - run: python -B -m unittest discover -s web/locked-tool -p "test_*.py"
       - run: sh tests/lifecycle_test.sh
       - name: Check private model service offline
         run: |

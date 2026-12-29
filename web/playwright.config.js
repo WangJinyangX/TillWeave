@@ -9,7 +9,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL },
   webServer: {
-    command: 'npm run preview -- --host 127.0.0.1 --port ' + port + ' --strictPort',
+    command: 'node locked-tool/run.mjs preview --host 127.0.0.1 --port ' + port + ' --strictPort',
     url: baseURL + '/api/csrf',
     timeout: 60000,
   },

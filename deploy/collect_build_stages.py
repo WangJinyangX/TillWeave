@@ -18,12 +18,12 @@ from deploy import inspect_candidate as inspect
 from deploy.seal_maven_inputs import sealed_seed
 from deploy.oci_stage import streamed as verified_archive
 from deploy.stage_edges import verify_copies
-from deploy import maven_launcher
+from deploy import maven_launcher, web_tool_closure
 
 RECIPES = {
     "api": ("api", "Dockerfile", ("build", None)),
     "api-test": ("api", "Dockerfile.test", (None,)),
-    "web": ("web", "Dockerfile", ("build", None)),
+    "web": ("web", "Dockerfile", ("css-gnu", "css-musl", "build", None)),
     "worker": ("worker", "Dockerfile", (None,)),
     "worker-test": ("worker", "Dockerfile.test", (None,)),
     "agent": ("agent", "Dockerfile", (None,)),
@@ -79,6 +79,7 @@ def plan(root, source, version, seed):
             # Override the Dockerfile's named COPY/RUN mount with that very target in this Bake invocation.
             # Merely requesting the stages as sibling builds does not establish this edge.
             edges = {"api":{"build":"target:api-build"},"web":{"build":"target:web-build"},
+                     "web-build":{"css-musl":"target:web-css-musl"},
                      "db-compiler":{"fetch":"target:db-fetch"},
                      "db":{"fetch":"target:db-fetch","compiler":"target:db-compiler"}}
             if key in edges:
@@ -263,6 +264,7 @@ def main(scanner, out, version):
                            "checkedAt":stamp(),"knownAdvisories":flags})
     results["maven-launcher"]={"scan":{"status":"findings" if flags["findings"] else "clear",
         "reportSha256":flags["responseSha256"]},"inventorySha256":file_sha(launcher_receipt)}
+    results["web-actual-tools"]=web_tool_closure.collect(tracked,out,results,docker_cp)
     edge_records = verify_copies(results,version)
     save(out/"copied-build-edges.json",edge_records)
     # Inspect both caches captured by the exact build stages. Their union alone is not the runtime classpath.

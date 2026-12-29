@@ -74,6 +74,7 @@ def verify_copies(results,version):
         raise ValueError("invalid version")
     checks=[("api-build","/app/target/api-"+version[1:]+".jar","api","/app/api.jar"),
             ("web-build","/app/dist","web","/srv"),
+            ("web-css-musl","/out/lightningcss.node","web-build","/app/node_modules/lightningcss-linux-x64-musl/lightningcss.linux-x64-musl.node"),
             ("db-compiler","/out/gosu","db","/usr/local/bin/gosu")]
     rows=[]
     for source,left,target,right in checks:

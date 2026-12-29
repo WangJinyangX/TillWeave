@@ -32,3 +32,8 @@ TillWeave 自有源码按 [MIT](LICENSE) 许可提供。外部包和镜像保留
 基础镜像与摘要见各应用 Dockerfile（[API](api/Dockerfile)、[Web](web/Dockerfile)、[Worker](worker/Dockerfile)、[调查服务](agent/Dockerfile)）及 [PostgreSQL 本地构建配方](deploy/docker/postgres/Dockerfile)、[固定公开构建输入](deploy/docker/postgres/inputs.lock.tsv)。[数据库定义](deploy/compose/database.yaml)中的数据库和迁移服务共享一份本地构建镜像；本项目不将其作为第五个 GHCR 应用镜像分发。配方复用同一维护者的 [ManuLattice](https://github.com/WangJinyangX/ManuLattice) 维护资源。TillWeave 的配方使用 `io.tillweave.*` 标签，保留 gosu 上游提交、工具链版本和[原组件许可材料](deploy/docker/postgres/licenses/)。构建工具、操作系统包、JRE、Python、Nginx、PostgreSQL 和 gosu 等组件各有独立的许可和源码来源。
 
 分发镜像前，按目标架构和最终摘要复核软件清单、许可证全文、版权和 NOTICE，以及需要随附或提供的对应源码和获取方式。此处的索引仅描述源码仓库与构建方式。
+
+## 交付过程使用的工具
+
+- 受控报告使用改编自 [CampusEats](https://github.com/WangJinyangX/CampusEats) 的标准 OpenSSL CMS 封存工具（同一版权人和 MIT 许可），本仓使用独立收件证书。部分限定锁文件安装、平台识别和 Node 官方工具校验代码改编自 [CareContinuo](https://github.com/WangJinyangX/CareContinuo)，保留了[原 MIT 许可和作者声明](web/locked-tool/LICENSE-CareContinuo.txt)。这些脚本只支持本仓受审的特定锁和命令，不是通用包管理器。
+- 前端构建使用 [Lightning CSS](https://github.com/parcel-bundler/lightningcss)（MPL-2.0）。本仓的[工具源码配方、固定来源和变更说明](docs/build-stage-evidence.md)可还原公共上游源码与维护后的 Cargo.lock。GNU/musl 编译阶段保留上游 LICENSE 与实际锁。它是生成静态 CSS 的构建工具，并非自动随页面分发的 WASM 或服务进程。若分发含二进制的构建制品，须随该制品提供与实际二进制一致的受许可源码、修改、许可证与适用依赖声明；不能仅引用主页。

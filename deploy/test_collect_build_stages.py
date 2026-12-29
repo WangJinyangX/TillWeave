@@ -36,6 +36,7 @@ class BuildCoverageTest(unittest.TestCase):
         targets,_=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
         self.assertEqual(targets["api"]["target"].get("contexts"),{"build":"target:api-build"})
         self.assertEqual(targets["web"]["target"].get("contexts"),{"build":"target:web-build"})
+        self.assertEqual(targets["web-build"]["target"].get("contexts"),{"css-musl":"target:web-css-musl"})
         self.assertEqual(targets["db-compiler"]["target"].get("contexts"),{"fetch":"target:db-fetch"})
         self.assertEqual(targets["db"]["target"].get("contexts"),{"fetch":"target:db-fetch","compiler":"target:db-compiler"})
         self.assertNotIn("contexts",targets["db-fetch"]["target"])
@@ -99,11 +100,11 @@ class BuildCoverageTest(unittest.TestCase):
 
     def test_all_actual_stages_and_test_recipes_must_be_named(self):
         targets,bases=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
-        self.assertEqual(set(targets),{"api-build","api","api-test","web-build","web","db-fetch","db-compiler","db","worker","worker-test","agent"})
-        self.assertEqual(len(bases),6)
+        self.assertEqual(set(targets),{"api-build","api","api-test","web-css-gnu","web-css-musl","web-build","web","db-fetch","db-compiler","db","worker","worker-test","agent"})
+        self.assertEqual(len(bases),8)
         self.assertIn("mavenrepo",targets["api-test"]["target"]["contexts"])
         self.assertTrue(all(b.startswith("sha256:") for b in bases.values()))
-        self.assertEqual(len(set(v["target"]["tags"][0] for v in targets.values())),11)
+        self.assertEqual(len(set(v["target"]["tags"][0] for v in targets.values())),13)
 
     def test_unpinned_or_new_stage_never_reports_complete(self):
         with tempfile.TemporaryDirectory() as d:

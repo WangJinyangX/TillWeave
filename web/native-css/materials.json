@@ -1,0 +1,71 @@
+{
+  "source": "https://codeload.github.com/parcel-bundler/lightningcss/zip/1d680fa14e9a089c92dc0929f869d6757ae91c30",
+  "revision": "1d680fa14e9a089c92dc0929f869d6757ae91c30",
+  "sourceBytes": 7709573,
+  "sourceSHA256": "8f27a76a106ad68aea996451551a0952b48113b9971eff580b49d730689a5a2d",
+  "sourceLicenseSHA256": "5eba353fe5076ac3432177f8ab1cf75e3afcd0584251e37c3bfead5f447d040e",
+  "lockBefore": "907581b789997511b0e60ec6eea0e9e42f29cea5705bf641c5b7a112b2731794",
+  "lockAfter": "85aa06b0288ce11715a01c630efc9a9a2b9bad656b7fc8e97245de293dd46fc2",
+  "updates": [
+    {
+      "name": "crossbeam-channel",
+      "from": "0.5.14",
+      "fromSHA256": "06ba6d68e24814cb8de6bb986db8222d3a027d15872cabc0d18817bc3c0e4471",
+      "to": "0.5.17",
+      "toSHA256": "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+    },
+    {
+      "name": "crossbeam-epoch",
+      "from": "0.9.18",
+      "fromSHA256": "5b82ac4a3c2ca9c3460964f020e1402edd5753411d7737aa39c3714ad1b5420e",
+      "to": "0.9.21",
+      "toSHA256": "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
+    },
+    {
+      "name": "rand",
+      "from": "0.8.5",
+      "fromSHA256": "34af8d1a0e25924bc5b7c43c079c942339d8f0a8b57c39049bef581b46327404",
+      "to": "0.8.8",
+      "toSHA256": "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
+    },
+    {
+      "name": "rkyv",
+      "from": "0.7.45",
+      "fromSHA256": "9008cd6385b9e161d8229e1f6549dd23c3d022f132a2ea37ac3a10ac4935779b",
+      "to": "0.7.46",
+      "toSHA256": "2297bf9c81a3f0dc96bc9521370b88f054168c29826a75e89c55ff196e7ed6a1"
+    },
+    {
+      "name": "rkyv_derive",
+      "from": "0.7.45",
+      "fromSHA256": "503d1d27590a2b0a3a4ca4c94755aa2875657196ecbf401a42eff41d7de532c0",
+      "to": "0.7.46",
+      "toSHA256": "84d7b42d4b8d06048d3ac8db0eb31bcb942cbeb709f0b5f2b2ebde398d3038f5"
+    },
+    {
+      "name": "serde_json",
+      "from": "1.0.149",
+      "fromSHA256": "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86",
+      "to": "1.0.157",
+      "toSHA256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    }
+  ],
+  "unchangedRkyvFeatures": [
+    "alloc",
+    "default",
+    "hashbrown",
+    "size_32",
+    "std"
+  ],
+  "normalBuildSelected": 103,
+  "normalBuildGraphSHA256": "ffca3336304346caad54f6b5027a443b7e34d48bc548b777f46af0bcc5cd4977",
+  "compiler": "1.101.0",
+  "abiTargets": {
+    "gnu": "x86_64-unknown-linux-gnu",
+    "musl": "x86_64-unknown-linux-musl"
+  },
+  "upstreamBindingSha256": {
+    "gnu": "84c6f35fb9c78f9920090f4017a9dc6dc50842a56c543f509943a0d434325d93",
+    "musl": "a5cf77ba1e47a5539987d569d973bc9389f8c2bb1522d36a3adf22c82afaa86d"
+  }
+}
