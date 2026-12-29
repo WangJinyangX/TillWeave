@@ -1,5 +1,7 @@
 """Authenticated synthetic 5/6/10-store receipt reconciliation and stale reference tests."""
 from decimal import Decimal
+from pathlib import Path
+from coverage_packet import destination, project, record
 import json, os, subprocess
 from acceptance import Session, wait_for_api
 from candidate_guard import candidate_deadline, remaining, require_ephemeral_database
@@ -38,10 +40,11 @@ def evidence_comparison(session, path, inquiry, n, trace, facts):
             "baselineRequiredToolOutputBytes":payload_bytes(old),"currentActualToolCalls":len(new),
             "currentVerifiedStoreBreakdowns":n,"currentActualToolOutputBytes":payload_bytes(new)}
 
-def check_card(n, mode):
+def check_card(n, mode, packet=None):
     s=Session("coverage_"+str(n))
     report,path,inq=query(s,"batch-complete",n)
     card=s.ask("bounded-batch-"+str(n),path,inq,"explain")
+    if packet is not None: record(packet,"case-"+str(n),project(card,report))
     t=card["trace"]; facts=card["facts"]
     assert t["status"]=="complete" and t["tools"][0]=={"tool":"store_products","position":0}
     assert 1<=len(t["tools"])<=6 and t["requests"]==len(t["tools"])+1
@@ -89,9 +92,13 @@ def main():
     def sql(statement):
         owned()
         subprocess.run(["docker","exec",db,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","postgres","-d","tillweave","-c",statement],check=True,**timeout())
-    wait_for_api(); runs={n:check_card(n,mode) for n in (5,6,10)}
-    s,path=runs[6]; _,gap,inq=query(s,"batch-line-gap",6)
+    owned()
+    packet=(destination(Path(__file__).resolve().parents[2],os.environ["TW_CANDIDATE_TRIAL_PROJECT"])
+            if mode=="exact-candidate-live-service" else None)
+    wait_for_api(); runs={n:check_card(n,mode,packet) for n in (5,6,10)}
+    s,path=runs[6]; gapreport,gap,inq=query(s,"batch-line-gap",6)
     card=s.ask("bounded-batch-line-gap",gap,inq,"explain")
+    if packet is not None: record(packet,"missing",project(card,gapreport))
     assert card["trace"]["status"]=="product_gap" and card["trace"]["requests"]==0 and card["trace"]["model"] is None
     assert card["facts"]["store_products.0.covered"]["value"]=="5/6"
     assert any(k.endswith("_gap") and "本期" in v["value"] for k,v in card["facts"].items())
@@ -103,6 +110,10 @@ def main():
     sql("INSERT INTO tw.store_calendar SELECT c.tenant_id,c.store_id,c.business_date,c.revision+1,c.region_id,c.shift_hours FROM tw.store_calendar c JOIN tw.store s USING(tenant_id,store_id) WHERE s.tenant_id='a0000000-0000-0000-0000-000000000001' AND s.code='S6' AND c.business_date='2026-12-08'")
     for route in ("/answer","/evidence/store_products?position=0"):
         res=s.http.get(path+route);assert res.status_code==409 and '"facts"' not in res.text
+    if packet is not None:
+        record(packet,"ownership-and-stale",{"synthetic":True,"revoked":{"answer":404,"newEvidence":404},
+                                               "stale":{"answer":409,"newEvidence":409},"noFactsReturned":True})
+        print("Retained synthetic blinded evidence:",packet.name,flush=True)
     print("COVERAGE missing=5/6 modelRequests=0; revoked=404; stale=409",flush=True)
     for c,_ in runs.values(): c.http.close()
 
