@@ -2,6 +2,7 @@
 from decimal import Decimal
 import json, os, subprocess
 from acceptance import Session, wait_for_api
+from candidate_guard import candidate_deadline, remaining, require_ephemeral_database
 
 def amount(n):
     return format(Decimal(n)/100, ".2f")
@@ -68,14 +69,26 @@ def check_card(n, mode):
 
 def main():
     mode=os.getenv("TW_COVERAGE_PROVIDER_MODE")
-    if not __debug__ or mode not in {"isolated-fixture","existing-live-service"}: raise SystemExit("synthetic mode required")
+    if not __debug__ or mode not in {"isolated-fixture","existing-live-service","exact-candidate-live-service"}: raise SystemExit("synthetic mode required")
     db=os.environ["TW_COVERAGE_DB"]
-    # Only the integration shell's newly created scratch DB may be changed.
-    fmt='{{.Id}}|{{index .Config.Labels "io.tillweave.integration"}}|{{json .HostConfig.Tmpfs}}'
-    ident,label,tmpfs=subprocess.check_output(["docker","inspect","--format",fmt,db],text=True).strip().split("|",2)
-    assert ident==db and label==os.environ["TW_COVERAGE_LABEL"] and "/var/lib/postgresql" in json.loads(tmpfs)
+    deadline=candidate_deadline()
+    def timeout():
+        return {"timeout":remaining(deadline)} if deadline is not None else {}
+    def owned():
+        if mode=="exact-candidate-live-service":
+            project=os.environ["TW_CANDIDATE_TRIAL_PROJECT"]
+            if deadline is None or db!=os.environ["TW_TEST_DB"] or os.environ.get("TW_AGENT_ACCEPTANCE")!="synthetic":
+                raise ValueError("invalid exact candidate trial")
+            require_ephemeral_database(db,project,deadline=deadline)
+        else:
+            # Require the precise integration shell's fresh, explicitly labelled tmpfs test DB.
+            fmt='{{.Id}}|{{index .Config.Labels "io.tillweave.integration"}}|{{json .HostConfig.Tmpfs}}'
+            ident,label,tmpfs=subprocess.check_output(["docker","inspect","--format",fmt,db],text=True,**timeout()).strip().split("|",2)
+            assert ident==db and label==os.environ["TW_COVERAGE_LABEL"] and "/var/lib/postgresql" in json.loads(tmpfs)
+    owned()
     def sql(statement):
-        subprocess.run(["docker","exec",db,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","postgres","-d","tillweave","-c",statement],check=True)
+        owned()
+        subprocess.run(["docker","exec",db,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","postgres","-d","tillweave","-c",statement],check=True,**timeout())
     wait_for_api(); runs={n:check_card(n,mode) for n in (5,6,10)}
     s,path=runs[6]; _,gap,inq=query(s,"batch-line-gap",6)
     card=s.ask("bounded-batch-line-gap",gap,inq,"explain")

@@ -245,7 +245,7 @@ def main(scanner, out, version):
     # Feed the same four application image IDs + independently-built database image to the existing
     # candidate overlay, never a replacement image rebuilt from the same commit.
     images={k:{"ref":results[k]["ref"],"id":results[k]["id"]} for k in sorted(RUNTIME)}
-    save(out/"runtime-identities.json",{"images":images})
+    save(out/"runtime-identities.json",{"source_commit":source,"images":images})
     # Applicability-specific license/source disposition and human review remain separate from scan counts.
     save(out/"receipt.json",{"source":source,"version":version,"startedAt":stamp0,"completedAt":stamp(),
          "platform":"linux/amd64","sourceArchiveSha256":file_sha(files),"buildMetadataSha256":file_sha(meta),
