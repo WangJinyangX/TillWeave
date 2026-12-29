@@ -4,8 +4,12 @@ COPY pom.xml .
 COPY src src
 RUN --mount=type=cache,id=tw-test-maven,target=/cache,sharing=locked \
     --mount=type=bind,from=mavenrepo,target=/seed \
-    cp -R /seed/. /cache/ && \
-    mvn -B -ntp -Dmaven.repo.local=/cache -Dtest=PasswordTest package && cp -r /cache /repo \
+    pom="$(sha256sum pom.xml | cut -d' ' -f1)" && repo="/cache/$pom" && mkdir -p "$repo" && \
+    if [ -f /seed/.tillweave-pom-sha256 ]; then \
+        test "$(cat /seed/.tillweave-pom-sha256)" = "$pom" && cp -R /seed/. "$repo/"; \
+    fi && \
+    mvn -B -ntp -Dmaven.repo.local="$repo" -Dtest=PasswordTest package && cp -r "$repo" /repo && \
+    printf '%s\n' "$pom" > /repo/.tillweave-pom-sha256 \
     && groupadd --gid 10001 test-runner \
     && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash test-runner \
     && chown -R 10001:10001 /app /repo

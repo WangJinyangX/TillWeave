@@ -4,6 +4,8 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 VERSION text eol=lf
+# The exact source POM scopes the Maven cache on every build platform.
+api/pom.xml text eol=lf
 
 # Keep the shared, digest-verified PostgreSQL recipe and license inputs exact.
 deploy/docker/postgres/Dockerfile text eol=lf

@@ -7,6 +7,15 @@ ROOT=Path(__file__).resolve().parents[1]
 SOURCE="a"*40
 
 class BuildCoverageTest(unittest.TestCase):
+    def test_seed_must_match_the_exact_candidate_pom(self):
+        from deploy.seal_maven_inputs import checked_source_pom_marker
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); h="f"*64
+            with self.assertRaises(FileNotFoundError):checked_source_pom_marker(p,h)
+            (p/".tillweave-pom-sha256").write_bytes((h+"\n").encode("ascii"))
+            self.assertEqual(checked_source_pom_marker(p,h),(h+"\n").encode("ascii"))
+            with self.assertRaises(ValueError):checked_source_pom_marker(p,"1"*64)
+
     def test_exact_export_edges_not_just_sibling_bakes(self):
         targets,_=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
         self.assertEqual(targets["api"]["target"].get("contexts"),{"build":"target:api-build"})

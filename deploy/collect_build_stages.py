@@ -186,7 +186,7 @@ def main(scanner, out, version):
     # Build from that immutable source snapshot, not from ignored private files in the checkout.
     # Never bind the general Maven cache (which may contain resolver metadata) into BuildKit.
     sealed = out/"maven-input"
-    seed_input = sealed_seed(seed,sealed)
+    seed_input = sealed_seed(seed,sealed,file_sha(tracked/'api/pom.xml'))
     seed_manifest = out/"maven-input.json"
     save(seed_manifest, seed_input)
     targets,bases=plan(tracked,source,version,sealed)

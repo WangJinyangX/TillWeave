@@ -3,8 +3,9 @@ WORKDIR /app
 COPY pom.xml .
 COPY src/main src/main
 RUN --mount=type=cache,id=tw-test-maven,target=/cache,sharing=locked \
-    mvn -B -ntp -Dmaven.repo.local=/cache -Dmaven.test.skip=true package && \
-    mkdir /resolved && cd /cache && \
+    repo="/cache/$(sha256sum pom.xml | cut -d' ' -f1)" && mkdir -p "$repo" && \
+    mvn -B -ntp -Dmaven.repo.local="$repo" -Dmaven.test.skip=true package && \
+    mkdir /resolved && cd "$repo" && \
     find . -type f \( -name "*.jar" -o -name "*.pom" \) -exec cp --parents -t /resolved -- {} +
 
 FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70

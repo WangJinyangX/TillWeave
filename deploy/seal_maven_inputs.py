@@ -8,10 +8,20 @@ from deploy.prepare_maven_scan_cache import regular, valid_component, verify_pom
 from xml.etree import ElementTree as ET
 
 
-def sealed_seed(source, dest):
+def checked_source_pom_marker(source, expected):
+    marker = source / ".tillweave-pom-sha256"
+    if regular(marker).st_size != 65 or marker.read_bytes() != (expected+"\n").encode("ascii"):
+        raise ValueError("Cached Maven inputs do not match the candidate source POM")
+    return marker.read_bytes()
+
+
+def sealed_seed(source, dest, expected_pom_sha256=None):
     regular(source, directory=True)
     dest.mkdir(exist_ok=False)
     files = {}
+    if expected_pom_sha256 is not None:
+        marker = checked_source_pom_marker(source, expected_pom_sha256)
+        (dest / ".tillweave-pom-sha256").write_bytes(marker)
     def fail(error):
         raise error
 
