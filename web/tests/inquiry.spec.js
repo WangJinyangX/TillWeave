@@ -211,7 +211,10 @@ test('@store-batch 十店有界证据：真实页面核验单店商品和退款�
     await proof.getByRole('button',{name:'查看对应明细'}).click()
     const detail=page.getByRole('dialog').last()
     if (kind==='line') await expect(detail.locator('.product[aria-pressed=true]')).toContainText('RICE')
-    else await expect(detail.getByRole('button',{name:'退款',exact:true})).toHaveAttribute('aria-pressed','true')
+    else {
+      await expect(detail.getByRole('button',{name:'全店退款',exact:true})).toHaveAttribute('aria-pressed','true')
+      await expect(detail.locator('details summary').filter({hasText:'S6-2026-12-08-1'})).toContainText('¥7.19')
+    }
     await detail.getByRole('button',{name:'返回调查'}).click()
     await expect(proof).toBeVisible()
   }

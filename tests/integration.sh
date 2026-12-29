@@ -3,14 +3,14 @@ set -eu
 cd "$(dirname "$0")/../db"
 export MSYS_NO_PATHCONV=1
 case "${1:-}" in
-    ""|api|web|worker|agent|agent-scenarios) ;;
+    ""|api|web|web-store-coverage|worker|agent|agent-scenarios) ;;
     *) echo "Unknown integration suite" >&2; exit 2 ;;
 esac
 source_dir=$(pwd -W 2>/dev/null || pwd)
 db_image=$(cd .. && python -m deploy.prepare_db id)
 if [ "${1:-}" = worker ]; then
     image=$(docker build -q -f ../worker/Dockerfile.test ../worker)
-elif [ "${1:-}" = api ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
+elif [ "${1:-}" = api ] || [ "${1:-}" = web-store-coverage ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
     version=$(cat ../VERSION)
     case "$version" in *[!0-9.]*) echo 'Invalid application VERSION' >&2; exit 1 ;; esac
     printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -25,6 +25,7 @@ fi
 mode=${1:-}
 requested=$mode
 if [ "$mode" = agent-scenarios ]; then mode=agent; fi
+if [ "$mode" = web-store-coverage ]; then mode=web; fi
 if [ "$mode" = agent ]; then
     test "${TW_AGENT_ACCEPTANCE:-}" = synthetic
     test -n "${TW_AGENT_URL:-}"
@@ -158,7 +159,9 @@ if [ "$mode" = web ]; then
     TW_TEST_WEB_PORT=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
     export TW_TEST_WEB_PORT
     cd ../web
-    npm test -- --grep-invert '补齐后|推进复盘|通知接手|@period|@store-batch'
+    if [ "$requested" != web-store-coverage ]; then
+        npm test -- --grep-invert '补齐后|推进复盘|通知接手|@period|@store-batch'
+    fi
     docker exec "$db" psql -X -U tw_api -f /db/test/assortment.sql
     publish_demo complete --inquiry
     # Actual API and Agent share only an ephemeral test token. Only the provider transport is replaced.
@@ -174,6 +177,10 @@ if [ "$mode" = web ]; then
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
         --entrypoint java "$image" -jar "$api_jar")
     unset TW_AGENT_TOKEN
+    if [ "$requested" = web-store-coverage ]; then
+        store_coverage isolated-fixture
+        exit 0
+    fi
     TW_TEST_AGENT=$stub npm test -- --grep '补齐后|@period' --output=test-results/complete
     publish_demo complete --notices
     docker exec "$db" psql -X -U postgres -f /db/test/notices.sql
