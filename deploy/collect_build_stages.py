@@ -154,8 +154,16 @@ def scan_maven(scanner, out, name, resolved):
     if not any(r.get("Class")=="lang-pkgs" and r.get("Packages") for r in rows):
         raise ValueError("no Maven plugin/dependency packages reported")
     count=sum(len(r.get("Vulnerabilities",[])) for r in rows)
-    return {"scan":{"status":"findings" if count else "clear","reportSha256":file_sha(report),"vulnerabilities":count},
-            "inventorySha256":file_sha(inventory),"resolverFiles":len(jars),"completedAt":stamp()}
+    coordinates=maven_launcher.resolver_inputs(resolved,jars)
+    coordinate_path=out/(name+"-coordinates.json")
+    save(coordinate_path,coordinates)
+    advisories=maven_launcher.audit_resolver(coordinates,out/(name+"-known-advisories"))
+    advisory_path=out/(name+"-advisories.json"); save(advisory_path,advisories)
+    return {"scan":{"status":"findings" if count or advisories["findings"] else "clear",
+                    "reportSha256":file_sha(report),"vulnerabilities":count,
+                    "resolverAdvisoryMatches":advisories["findings"]},
+            "inventorySha256":file_sha(inventory),"resolverFiles":len(jars),"coordinateCount":len(coordinates),
+            "coordinatesSHA256":file_sha(coordinate_path),"advisoriesSHA256":file_sha(advisory_path),"completedAt":stamp()}
 
 
 def main(scanner, out, version):

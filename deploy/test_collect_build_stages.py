@@ -74,6 +74,29 @@ class BuildCoverageTest(unittest.TestCase):
                 with inert("tag:latest"):pass
             create.assert_not_called()
 
+    def test_actual_resolver_includes_pom_only_and_classifier_inputs(self):
+        from deploy.maven_launcher import resolver_inputs,audit_resolver
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def pom(a):
+                folder=root/"org"/"sample"/a/"1";folder.mkdir(parents=True)
+                p=folder/(a+"-1.pom")
+                p.write_text(f"<project><groupId>org.sample</groupId><artifactId>{a}</artifactId><version>1</version></project>")
+                return p
+            par=pom("parent");lib=pom("lib");jar=lib.with_name("lib-1-tests.jar");jar.write_bytes(b"classifier-test")
+            rows=resolver_inputs(root,[par,lib,jar])
+            self.assertEqual([r["coordinate"] for r in rows],["org.sample:lib:1","org.sample:parent:1"])
+            self.assertEqual(set(rows[0]["files"]),{"lib-1.pom","lib-1-tests.jar"})
+            q=Mock(return_value={"findings":{"org/sample/lib/1":["SYNTHETIC"]}})
+            result=audit_resolver(rows,root/"out",q)
+            self.assertEqual(result["findings"],1)
+            self.assertEqual(result["batches"][0]["coordinates"],[r["coordinate"] for r in rows])
+            self.assertEqual(q.call_args.args[0],rows)
+            with self.assertRaisesRegex(ValueError,"Missing physical"):resolver_inputs(root,[jar])
+            par.write_text("<project><groupId>org.other</groupId><artifactId>parent</artifactId><version>1</version></project>")
+            with self.assertRaisesRegex(ValueError,"coordinate"):resolver_inputs(root,[par])
+
     def test_all_actual_stages_and_test_recipes_must_be_named(self):
         targets,bases=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
         self.assertEqual(set(targets),{"api-build","api","api-test","web-build","web","db-fetch","db-compiler","db","worker","worker-test","agent"})
