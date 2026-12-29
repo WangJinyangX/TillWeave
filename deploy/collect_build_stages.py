@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from deploy import inspect_candidate as inspect
 from deploy.seal_maven_inputs import sealed_seed
+from deploy.oci_stage import streamed as verified_archive
 from deploy.stage_edges import verify_copies
 
 RECIPES = {
@@ -88,14 +89,12 @@ def plan(root, source, version, seed):
     return targets, bases
 
 
-def image_info(ref, expected=None):
+def image_info(ref):
     raw = json.loads(capture(["docker","image","inspect","--format",inspect.FIELDS,ref]))
     if raw["os"] != "linux" or raw["architecture"] != "amd64" or not inspect.DIGEST.fullmatch(raw["id"]):
         raise ValueError("wrong image identity/platform")
     if not raw["layers"] or not all(inspect.DIGEST.fullmatch(v) for v in raw["layers"]):
         raise ValueError("missing ordered layers")
-    if expected and raw["id"] != expected:
-        raise ValueError("exported image differs from build metadata")
     return raw
 
 
@@ -198,12 +197,16 @@ def main(scanner, out, version):
     inspect.preflight_databases(scanner)
     save(out/"scanner.json",json.loads(capture([scanner,"version","--format","json"])))
     def scan_image(key,ref,expected=None):
-        first=image_info(ref,expected)
+        first=image_info(ref)
         public={"id":first["id"],"orderedDiffIds":first["layers"]}
         if key in targets:
             inspect.inspect_fields(first,ref,source,version)
         elif not any(v.endswith("@"+bases[ref]) for v in first["repoDigests"] or []):
             raise ValueError("raw base does not match the declared pinned digest")
+        declared = expected if key in targets else {"containerimage.digest":bases[ref]}
+        proof = verified_archive(ref, first["id"], first["layers"], declared, built=key in targets)
+        proof_path = out/(key+".oci-identity.json")
+        save(proof_path,proof)
         report=out/(key+".trivy.json")
         summary=inspect.scan(scanner,"image",ref,report,public,stage=key)
         sbom=out/(key+".cyclonedx.json")
@@ -211,10 +214,10 @@ def main(scanner, out, version):
                         "--output",str(sbom),ref],check=True)
         if not json.loads(sbom.read_text(encoding="utf-8")).get("components"):
             raise ValueError("SBOM lacks components")
-        if image_info(ref,expected)!=first:
+        if image_info(ref)!=first:
             raise ValueError("image identity changed while collecting evidence")
         return {"ref":ref,"id":first["id"],"orderedDiffIds":first["layers"],"scan":summary,
-                "sbomSha256":file_sha(sbom),"collectedAt":stamp()}
+                "sbomSha256":file_sha(sbom),"ociIdentitySha256":file_sha(proof_path),"collectedAt":stamp()}
     results={}
     source_raw=out/"source.trivy.json"
     results["source"]={"scan":inspect.scan(scanner,"fs",str(tracked),source_raw,stage="tracked-source")}
@@ -231,10 +234,9 @@ def main(scanner, out, version):
                     "--metadata-file",str(meta)],check=True)
     built=json.loads(meta.read_text(encoding="utf-8"))
     for key,definition in targets.items():
-        digest=built[key].get("containerimage.config.digest")
-        if not isinstance(digest,str) or not inspect.DIGEST.fullmatch(digest):
-            raise ValueError(f"missing actual exported config digest: {key}")
-        results[key]=scan_image(key,definition["target"]["tags"][0],digest)
+        if not isinstance(built.get(key),dict):
+            raise ValueError(f"missing BuildKit output metadata: {key}")
+        results[key]=scan_image(key,definition["target"]["tags"][0],built[key])
         save(out/(key+".receipt.json"),results[key])
     edge_records = verify_copies(results,version)
     save(out/"copied-build-edges.json",edge_records)
