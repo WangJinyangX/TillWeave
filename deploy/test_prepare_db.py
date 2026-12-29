@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,8 @@ RECIPE = "c" * 64
 REF = db.verified_ref(ID)
 RAW = {"Id": ID, "RootFS": {"Layers": [LAYER]}, "Os": "linux", "Architecture": "amd64"}
 IMAGE = {"id": ID, "ref": REF, "orderedDiffIds": [LAYER]}
-SCAN = {"reportSha256": "d" * 64, "exitCode": 0, "resultCount": 2,
+RAW_REPORT = b'{"fixture":true}\n'
+SCAN = {"reportSha256": hashlib.sha256(RAW_REPORT).hexdigest(), "exitCode": 0, "resultCount": 2,
         "packageCounts": {"os-pkgs": 17, "lang-pkgs": 3},
         "configurationChecks": {"passed": 0, "failed": 0},
         "findingCounts": {"Vulnerabilities": 0, "Secrets": 0, "Misconfigurations": 0}, "status": "clear"}
@@ -26,6 +28,13 @@ def inspect(*args):
     if args[-1] != REF:
         raise AssertionError("unexpected image inspection")
     return json.dumps(RAW)
+
+
+def raw_scan(summary):
+    def fake(scanner, kind, ref, path, selected, *, stage):
+        path.write_bytes(RAW_REPORT)
+        return summary
+    return fake
 
 
 class PrepareDatabaseTest(unittest.TestCase):
@@ -81,7 +90,7 @@ class PrepareDatabaseTest(unittest.TestCase):
             with patch.object(db, "recipe_digest", return_value=RECIPE), \
                     patch.object(db, "docker", side_effect=[ID, ""] ) as docker, \
                     patch.object(db, "identity", return_value=IMAGE) as actual, \
-                    patch.object(db, "scan", return_value=SCAN) as scan:
+                    patch.object(db, "scan", side_effect=raw_scan(SCAN)) as scan:
                 db.prepare("fixed-scanner", receipt)
                 self.assertEqual(docker.call_count, 2)
                 self.assertEqual(docker.call_args_list[0].args[:4], ("build", "--quiet", "--platform", "linux/amd64"))
@@ -91,17 +100,29 @@ class PrepareDatabaseTest(unittest.TestCase):
                 self.assertEqual(scan.call_args.args[4], IMAGE)
                 self.assertEqual(scan.call_args.kwargs, {"stage": "db"})
             self.assertEqual(json.loads(receipt.read_text()), RECEIPT)
+            raw = db.raw_report_path(receipt)
+            self.assertEqual(raw.read_bytes(), RAW_REPORT)
+            with patch.object(db, "recipe_digest", return_value=RECIPE):
+                self.assertEqual(db.load_required(receipt, inspect), IMAGE)
+                raw.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    db.load_required(receipt, inspect)
+                raw.unlink()
+                with self.assertRaisesRegex(ValueError, "Missing original"):
+                    db.load_required(receipt, inspect)
 
     def test_scan_or_image_change_cannot_produce_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             receipt = Path(directory)/"receipt.json"
-            for summary, identities in (({**SCAN, "exitCode":1}, [IMAGE]), (SCAN, [IMAGE, {**IMAGE,"id":"sha256:"+"f"*64}])):
+            for number, (summary, identities) in enumerate((({**SCAN, "exitCode":1}, [IMAGE]), (SCAN, [IMAGE, {**IMAGE,"id":"sha256:"+"f"*64}]))):
+                receipt = Path(directory)/f"receipt-{number}.json"
                 with patch.object(db, "recipe_digest", return_value=RECIPE), \
                         patch.object(db, "docker", side_effect=[ID, ""]), \
                         patch.object(db, "identity", side_effect=identities), \
-                        patch.object(db, "scan", return_value=summary):
+                        patch.object(db, "scan", side_effect=raw_scan(summary)):
                     with self.assertRaises(ValueError): db.prepare("fixed-scanner", receipt)
                     self.assertFalse(receipt.exists())
+                    self.assertEqual(db.raw_report_path(receipt).read_bytes(), RAW_REPORT)
 
     def test_missing_receipt_prevents_test_and_existing_receipt_not_overwritten(self):
         with patch.dict(os.environ, {}, clear=True):

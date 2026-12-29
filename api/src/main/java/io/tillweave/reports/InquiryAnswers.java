@@ -108,7 +108,7 @@ class InquiryAnswers {
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
             var facts = new LinkedHashMap<String,Fact>();
             preflight(actor,saved.state().equals("ready"),facts);
-            if (trace.status().equals("complete")) {
+            if (trace.status().equals("complete") || trace.status().equals("product_gap")) {
                 for (var use : trace.tools()) collect(actor,use,facts);
                 if (!observations(facts).equals(trace.observations())) throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
@@ -190,6 +190,16 @@ class InquiryAnswers {
             var initial = preflight(actor,true,facts);
             int count = saved.scope().locations().size();
             var required = InquiryPolicy.required(question,count,initial);
+            Map<String,String> prefetched = null;
+            var batch = new Use(Tool.store_products,0);
+            if (required.contains(batch)) {
+                // One read before any supplier call. Version/permission checks run again at each step.
+                prefetched = collect(actor,batch,facts);
+                if (facts.keySet().stream().anyMatch(k -> k.startsWith("store_products.0.s") && k.endsWith("_gap"))) {
+                    tools.add(batch);
+                    throw new Failure("product_gap");
+                }
+            }
             while (true) {
                 var citations = tools.size()<required.size() ? List.<String>of() : InquiryPolicy.essential(question,tools,facts);
                 var prompt = citations.isEmpty() ? question.prompt :
@@ -219,11 +229,13 @@ class InquiryAnswers {
                 if (tools.size()>=6 || reply.position()==null || reply.position()<0 || reply.position()>count ||
                     (count==1 && reply.position()!=0) || (count>1 && reply.position()==0 &&
                     (reply.tool()==Tool.review || reply.tool()==Tool.transactions)) ||
+                    (reply.tool()==Tool.store_products && (count<2 || reply.position()!=0)) ||
                     reply.call()==null || !reply.call().matches("[A-Za-z0-9_-]{1,160}")) {
                     throw new Failure("invalid_output");
                 }
                 var use = new Use(reply.tool(),reply.position());
-                var values = collect(actor,use,facts);
+                var values = use.equals(batch) && prefetched!=null ? prefetched : collect(actor,use,facts);
+                if (use.equals(batch)) prefetched=null;
                 tools.add(use);
                 history.add(new Exchange(reply.call(),reply.tool(),reply.position(),values));
             }

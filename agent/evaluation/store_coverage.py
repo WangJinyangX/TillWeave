@@ -1,0 +1,96 @@
+"""Authenticated synthetic 5/6/10-store receipt reconciliation and stale reference tests."""
+from decimal import Decimal
+import json, os, subprocess
+from acceptance import Session, wait_for_api
+
+def amount(n):
+    return format(Decimal(n)/100, ".2f")
+
+def query(s, source, expected):
+    resp=s.http.get(s.base+"/overview",params={"day":"2026-12-08","source":source})
+    resp.raise_for_status(); report=resp.json()
+    assert len(report["rows"])==expected
+    p=s.base+"/inquiries"; obj=s.post(p,201,json={"trace":report["trace"]})
+    return report, p+"/"+obj["id"], obj
+
+def payload_bytes(batches):
+    # Same serialization as the provider adapter's function_call_output, not a token or billing estimate.
+    return sum(len(json.dumps(values,ensure_ascii=False).encode("utf-8")) for values in batches)
+
+def evidence_comparison(session, path, inquiry, n, trace, facts):
+    # Baseline v1.1.2 uses aggregate + every store for <=5, otherwise aggregate only.
+    # Replay the unchanged, read-only legacy breakdown API on these very same version pairs.
+    # This measures minimum required tool payload in both policies, not old live-model usage.
+    previous=[0,*range(1,n+1)] if n<=5 else [0]
+    old=[]
+    for pos in previous:
+        data=session.http.get(path+"/evidence/breakdown",params={"position":pos}).raise_for_status().json()
+        assert data["scope"]==inquiry["scope"]
+        old.append({f"breakdown.{pos}."+f["key"]:f["value"] for f in data["facts"]})
+    new=[]
+    for call in trace["tools"]:
+        prefix=f'{call["tool"]}.{call["position"]}.'
+        new.append({k:f["value"] for k,f in facts.items() if k.startswith(prefix)})
+    assert len(new)==len(trace["tools"]) and all(new) and all(old)
+    return {"baselineTag":"v1.1.2","baselineMethod":"same-snapshot required breakdown replay (no provider)",
+            "baselineRequiredToolCalls":len(previous),"baselineGuaranteedStoreBreakdowns":len(previous)-1,
+            "baselineRequiredToolOutputBytes":payload_bytes(old),"currentActualToolCalls":len(new),
+            "currentVerifiedStoreBreakdowns":n,"currentActualToolOutputBytes":payload_bytes(new)}
+
+def check_card(n, mode):
+    s=Session("coverage_"+str(n))
+    report,path,inq=query(s,"batch-complete",n)
+    card=s.ask("bounded-batch-"+str(n),path,inq,"explain")
+    t=card["trace"]; facts=card["facts"]
+    assert t["status"]=="complete" and t["tools"][0]=={"tool":"store_products","position":0}
+    assert 1<=len(t["tools"])<=6 and t["requests"]==len(t["tools"])+1
+    assert t["inputTokens"]>0 and t["elapsedMs"]<=30000 and "store_products.0.covered" in t["refs"]
+    assert facts["store_products.0.covered"]["value"]==f"{n}/{n}" and card["nextCheck"] in ("stock_log","orders","refund_records","observe","none")
+    paid=refund=0
+    for j,row in enumerate(report["rows"],1):
+        i={"A":1,"B":2}.get(row["store"]["code"])
+        if i is None: i=int(row["store"]["code"][1:])
+        prefix=f"store_products.0.s{j}_"; p=i*719;r=(i%2==0)*719
+        paid+=p;refund+=r
+        for key,want in (("paid",p),("refund",r),("net",p-r)):
+            assert facts[prefix+key]["value"]==amount(want)
+            assert Decimal(row["current"]["amounts"][key])-Decimal(row["baseline"]["amounts"][key])==Decimal(amount(want))
+        sku={f["sku"]:f["value"] for k,f in facts.items() if k.startswith(prefix+"item_")}
+        assert sku["RICE"]==amount(719 if i%2 else -719)
+        assert sum(map(Decimal,sku.values()))+Decimal(facts[prefix+"other"]["value"])+Decimal(facts[prefix+"pending"]["value"])==Decimal(amount(p))
+    assert [facts["compare.0."+k]["value"] for k in ("paid","refund","net")]==list(map(amount,[paid,refund,paid-refund]))
+    print("COVERAGE", json.dumps({"stores":n,"providerMode":mode,"verifiedStores":n,"requests":t["requests"],
+        "inputTokens":t["inputTokens"],"outputTokens":t["outputTokens"],"elapsedMs":t["elapsedMs"],
+        "evidenceBytes":len(json.dumps(facts,ensure_ascii=False,separators=(",",":")).encode()),
+        "selectedCheck":card["nextCheck"],"model":t["model"],
+        "sameSnapshotEvidence":evidence_comparison(s,path,inq,n,t,facts)},separators=(",",":")),flush=True)
+    return s,path
+
+def main():
+    mode=os.getenv("TW_COVERAGE_PROVIDER_MODE")
+    if not __debug__ or mode not in {"isolated-fixture","existing-live-service"}: raise SystemExit("synthetic mode required")
+    db=os.environ["TW_COVERAGE_DB"]
+    # Only the integration shell's newly created scratch DB may be changed.
+    fmt='{{.Id}}|{{index .Config.Labels "io.tillweave.integration"}}|{{json .HostConfig.Tmpfs}}'
+    ident,label,tmpfs=subprocess.check_output(["docker","inspect","--format",fmt,db],text=True).strip().split("|",2)
+    assert ident==db and label==os.environ["TW_COVERAGE_LABEL"] and "/var/lib/postgresql" in json.loads(tmpfs)
+    def sql(statement):
+        subprocess.run(["docker","exec",db,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","postgres","-d","tillweave","-c",statement],check=True)
+    wait_for_api(); runs={n:check_card(n,mode) for n in (5,6,10)}
+    s,path=runs[6]; _,gap,inq=query(s,"batch-line-gap",6)
+    card=s.ask("bounded-batch-line-gap",gap,inq,"explain")
+    assert card["trace"]["status"]=="product_gap" and card["trace"]["requests"]==0 and card["trace"]["model"] is None
+    assert card["facts"]["store_products.0.covered"]["value"]=="5/6"
+    assert any(k.endswith("_gap") and "本期" in v["value"] for k,v in card["facts"].items())
+    # Negative cases on isolated synthetic identities and data only, after all business checks.
+    sql("DELETE FROM tw.store_grant g USING tw.store s,tw.account a WHERE g.store_id=s.store_id AND g.account_id=a.account_id AND a.login='coverage_10' AND s.code='S10'")
+    s10,p10=runs[10]
+    for route in ("/answer","/evidence/store_products?position=0"):
+        res=s10.http.get(p10+route);assert res.status_code==404 and '"facts"' not in res.text
+    sql("INSERT INTO tw.store_calendar SELECT c.tenant_id,c.store_id,c.business_date,c.revision+1,c.region_id,c.shift_hours FROM tw.store_calendar c JOIN tw.store s USING(tenant_id,store_id) WHERE s.tenant_id='a0000000-0000-0000-0000-000000000001' AND s.code='S6' AND c.business_date='2026-12-08'")
+    for route in ("/answer","/evidence/store_products?position=0"):
+        res=s.http.get(path+route);assert res.status_code==409 and '"facts"' not in res.text
+    print("COVERAGE missing=5/6 modelRequests=0; revoked=404; stale=409",flush=True)
+    for c,_ in runs.values(): c.http.close()
+
+if __name__=="__main__":main()

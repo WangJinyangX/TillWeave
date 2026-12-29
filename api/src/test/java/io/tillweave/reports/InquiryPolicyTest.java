@@ -28,9 +28,14 @@ class InquiryPolicyTest {
     void aggregateCoveragePreservesFullSelectionWithoutSampling() {
         assertEquals(List.of(new Use(Tool.coverage,0)),
             InquiryPolicy.required(Question.coverage,10,Map.of()));
-        assertEquals(List.of(new Use(Tool.breakdown,0)),
-            InquiryPolicy.required(Question.explain,10,Map.of()));
-        assertEquals(List.of(new Use(Tool.breakdown,0), new Use(Tool.breakdown,1),
+        for (int count : List.of(6,10,50)) {
+            assertEquals(List.of(new Use(Tool.store_products,0)),InquiryPolicy.required(Question.explain,count,Map.of()));
+        }
+        var five=InquiryPolicy.required(Question.explain,5,Map.of());
+        assertEquals(6,five.size());
+        assertEquals(new Use(Tool.store_products,0),five.getFirst());
+        for (int i=1;i<=5;i++) assertEquals(new Use(Tool.breakdown,i),five.get(i));
+        assertEquals(List.of(new Use(Tool.store_products,0), new Use(Tool.breakdown,1),
             new Use(Tool.breakdown,2)), InquiryPolicy.required(Question.explain,2,Map.of()));
         assertEquals("single_store_required", assertThrows(Failure.class,
             () -> InquiryPolicy.required(Question.refund,2,Map.of())).reason);

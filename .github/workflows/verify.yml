@@ -82,7 +82,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --require-hashes -r agent/requirements.txt
-      - run: python -m unittest demo.test_generate worker.test_quality tests.test_check_candidate worker.test_wheel_sources deploy.test_inspect_candidate deploy.test_database_delivery deploy.test_prepare_db deploy.test_version deploy.test_prepare_maven_scan_cache agent.evaluation.test_candidate_guard tests.test_agent_candidate
+      - run: python -m unittest demo.test_generate worker.test_quality tests.test_check_candidate worker.test_wheel_sources deploy.test_inspect_candidate deploy.test_collect_build_stages deploy.test_database_delivery deploy.test_prepare_db deploy.test_version deploy.test_prepare_maven_scan_cache agent.evaluation.test_candidate_guard tests.test_agent_candidate
       - run: sh tests/lifecycle_test.sh
       - name: Check private model service offline
         run: |

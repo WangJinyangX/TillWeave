@@ -17,11 +17,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 MODEL = "gpt-5.4-mini-2026-03-17"
 ENDPOINT = "https://api.openai.com/v1/responses"
-Tool = Literal["coverage", "compare", "breakdown", "transactions", "review"]
+Tool = Literal["coverage", "compare", "breakdown", "store_products", "transactions", "review"]
 DESCRIPTIONS = {
     "coverage": "核对已选范围中可比门店数量和缺口。",
     "compare": "比较净销售、支付、退款、订单笔数和客单价。",
     "breakdown": "按门店或按商品拆解变化，包含正负贡献和待核金额。",
+    "store_products": "一次核对所有选定门店的商品实付、余项和全店退款，按位置逐店呈现。",
     "transactions": "单店成功退款的原支付日，以及调查商品的库存与分时销量。",
     "review": "单店措施生效时间及后续完整观察时段。",
 }
@@ -34,7 +35,7 @@ net=净销售差额，paid=支付差额，refund=退款增加额，均为元。o
 item_N 是按实付变化绝对值排名的商品，未指定商品时 segment_N 为首位商品各时段销量变化。
 有 focus 时，selected 是指定商品全时段实付变化，segment_N 只对应指定商品和所选区间，优先引用这两项。
 全店金额、商品实付和局部销量不能相加，不能把全店退款归到商品。stock_gap 表明库存证据有限。
-支付和退款都没有变化时复核覆盖。退款主导请引用退款成功日和原交易日。引用净销售、支付、退款、调查商品及支持和反驳假设的分时段证据。已有证据不要重复查询。只选择证据编号和下一步，不得推断因果、编造数字、执行写操作。"""
+支付和退款都没有变化时复核覆盖。退款主导请引用退款成功日和原交易日。引用净销售、支付、退款、调查商品及支持和反驳假设的分时段证据。store_products 的 sN 是范围中的第 N 店，item 是实付贡献，other 是其他商品，pending 是未分配实付，不把退款分摊给商品。已有证据不要重复查询。只选择证据编号和下一步，不得推断因果、编造数字、执行写操作。"""
 CHECKS = ["stock_log", "refund_records", "orders", "observe", "none"]
 
 
@@ -85,6 +86,10 @@ def payload(step):
     required = step.required[len(step.history)] if len(step.history) < len(step.required) else None
     for name, description in DESCRIPTIONS.items():
         position = {"type": "integer", "minimum": 0, "maximum": step.stores if step.stores>1 else 0}
+        if name == "store_products":
+            if step.stores < 2:
+                continue
+            position = {"type": "integer", "enum": [0]}
         if required and required.tool == name:
             position = {"type": "integer", "enum": [required.position]}
         tools.append({"type": "function", "name": name, "description": description, "strict": True,
@@ -116,6 +121,7 @@ def parse(data, step):
         if isinstance(required, dict) and call.position != step.required[len(step.history)].position:
             raise ValueError("wrong store")
         if (len(step.history) >= 6 or call.position > step.stores or (step.stores == 1 and call.position)
+                or (call.tool == "store_products" and (step.stores < 2 or call.position != 0))
                 or any(x.call == call.call for x in step.history)
                 or (call.tool in ("transactions", "review") and step.stores > 1 and not call.position)):
             raise ValueError("outside scope")

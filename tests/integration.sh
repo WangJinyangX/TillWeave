@@ -93,6 +93,22 @@ if [ "$mode" = web ] || [ "$mode" = api ]; then
             --entrypoint python "$worker" -m daily
     fi
 fi
+store_coverage() {
+    # This function runs at the end of each relevant isolated suite; its temporary grants
+    # and publications must never change the inputs for pre-existing acceptance cases.
+    docker exec "$db" psql -Xq -U postgres -d tillweave -f /db/test/store_contributions.sql
+    docker run --rm --label "$run_label" --network "container:$db" \
+        -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
+        -v "$source_dir/../tests/fixtures/store_coverage_seed.py:/app/store_coverage_seed.py:ro" \
+        -e TW_COVERAGE_FIXTURE=synthetic -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
+        --entrypoint python "$worker" -m store_coverage_seed
+    if [ "$1" = isolated-fixture ]; then
+        # This is deliberately before the independent API assertions revoke/stale the synthetic inputs.
+        (cd "$source_dir/../web" && npm test -- --grep '@store-batch' --output=test-results/store-batch)
+    fi
+    TW_COVERAGE_DB="$db" TW_COVERAGE_LABEL="${run_label#*=}" TW_COVERAGE_PROVIDER_MODE="$1" \
+        python -u ../agent/evaluation/store_coverage.py
+}
 if [ "$mode" = worker ]; then
     docker run --rm --label "$run_label" --network "container:$db" \
         -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
@@ -124,6 +140,7 @@ if [ "$mode" = web ]; then
         if [ "$requested" = agent-scenarios ]; then
             publish_demo review --inquiry
             python -u ../agent/evaluation/scenarios.py
+            store_coverage existing-live-service
             exit 0
         fi
         python -u ../agent/evaluation/acceptance.py partial
@@ -141,7 +158,7 @@ if [ "$mode" = web ]; then
     TW_TEST_WEB_PORT=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
     export TW_TEST_WEB_PORT
     cd ../web
-    npm test -- --grep-invert '补齐后|推进复盘|通知接手|@period'
+    npm test -- --grep-invert '补齐后|推进复盘|通知接手|@period|@store-batch'
     docker exec "$db" psql -X -U tw_api -f /db/test/assortment.sql
     publish_demo complete --inquiry
     # Actual API and Agent share only an ephemeral test token. Only the provider transport is replaced.
@@ -165,4 +182,5 @@ if [ "$mode" = web ]; then
     npm test -- --grep '推进复盘次日' --output=test-results/next
     publish_demo review --notices
     npm test -- --grep '推进复盘下周' --output=test-results/review
+    store_coverage isolated-fixture
 fi

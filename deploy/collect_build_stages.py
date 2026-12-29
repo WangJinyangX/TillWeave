@@ -1,0 +1,264 @@
+"""Build and inspect one local release graph; private raw evidence never becomes a public asset.
+
+Run from the primary, clean, reviewed checkout. Outputs remain in an ignored local directory.
+An evidence receipt cannot authorize publication; licenses, alerts and business gates are separate.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import zipfile
+from datetime import datetime, timezone
+
+from deploy import inspect_candidate as inspect
+from deploy.seal_maven_inputs import sealed_seed
+
+RECIPES = {
+    "api": ("api", "Dockerfile", ("build", None)),
+    "api-test": ("api", "Dockerfile.test", (None,)),
+    "web": ("web", "Dockerfile", ("build", None)),
+    "worker": ("worker", "Dockerfile", (None,)),
+    "worker-test": ("worker", "Dockerfile.test", (None,)),
+    "agent": ("agent", "Dockerfile", (None,)),
+    "db": ("deploy/docker/postgres", "Dockerfile", ("fetch", "compiler", None))
+}
+FROM = re.compile(r"^FROM\s+([^\s]+@sha256:[0-9a-f]{64})(?:\s+AS\s+([A-Za-z0-9_-]+))?\s*$", re.I)
+SHA = re.compile(r"^[0-9a-f]{40}$")
+RUNTIME = {"api", "web", "worker", "agent", "db"}
+
+
+def save(path, data):
+    with path.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(data, stream, indent=2, ensure_ascii=False, sort_keys=True)
+        stream.write("\n")
+
+
+def file_sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def capture(args, **kwargs):
+    return subprocess.run(args, check=True, stdout=subprocess.PIPE, **kwargs).stdout
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def plan(root, source, version, seed):
+    if not SHA.fullmatch(source) or not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', version):
+        raise ValueError("invalid candidate identity")
+    targets, bases = {}, {}
+    for component, (context, file, expected) in RECIPES.items():
+        recipe = root / context / file
+        lines = [line for line in recipe.read_text(encoding="utf-8").splitlines()
+                 if line.lstrip().upper().startswith("FROM ")]
+        parsed = [FROM.fullmatch(line.strip()) for line in lines]
+        if not all(parsed) or tuple(match[2] for match in parsed) != expected:
+            raise ValueError(f"{component}: new or unpinned stage needs an explicit coverage decision")
+        for match in parsed:
+            base, stage = match.groups()
+            key = component + ("-"+stage if stage else "")
+            bases[base] = base.split("@")[1]
+            ref = f"tillweave-stage-{key}:sha-{source}"
+            target = {"context": str((root/context).resolve()), "dockerfile": file,
+                      "platforms": ["linux/amd64"], "tags": [ref],
+                      "labels": {"org.opencontainers.image.source":inspect.SOURCE_URL,
+                                 "org.opencontainers.image.revision":source,
+                                 "org.opencontainers.image.version":version}}
+            if stage:
+                target["target"] = stage
+            if component == "api-test":
+                target["contexts"] = {"mavenrepo":str(seed.resolve())}
+            targets[key] = {"target":target,"recipe":f"{context}/{file}",
+                            "recipeSha256":file_sha(recipe),"base":base}
+    return targets, bases
+
+
+def image_info(ref, expected=None):
+    raw = json.loads(capture(["docker","image","inspect","--format",inspect.FIELDS,ref]))
+    if raw["os"] != "linux" or raw["architecture"] != "amd64" or not inspect.DIGEST.fullmatch(raw["id"]):
+        raise ValueError("wrong image identity/platform")
+    if not raw["layers"] or not all(inspect.DIGEST.fullmatch(v) for v in raw["layers"]):
+        raise ValueError("missing ordered layers")
+    if expected and raw["id"] != expected:
+        raise ValueError("exported image differs from build metadata")
+    return raw
+
+
+def docker_cp(ref, source, dest):
+    # Only an inert container created by this invocation; never start or target daily containers.
+    cid = capture(["docker","create","--network","none",ref]).decode().strip()
+    if not re.fullmatch("[0-9a-f]{64}",cid):
+        raise ValueError("invalid scratch container identity")
+    try:
+        dest.mkdir()
+        subprocess.run(["docker","cp",f"{cid}:{source}/.",str(dest)], check=True)
+    finally:
+        subprocess.run(["docker","rm",cid], check=True)
+
+
+def check_packaged_jars(application, repository):
+    """Verify exact binary resolution. A build cache is a superset, not the runtime classpath."""
+    artifacts = {}
+    for jar in repository.rglob("*.jar"):
+        if not jar.is_file() or jar.is_symlink():
+            raise ValueError("invalid resolver JAR entry")
+        artifacts.setdefault(file_sha(jar),[]).append(jar.relative_to(repository).as_posix())
+    found = {}
+    with zipfile.ZipFile(application) as app:
+        for x in app.infolist():
+            if not x.filename.startswith("BOOT-INF/lib/") or not x.filename.endswith(".jar"):
+                continue
+            if x.filename in found:
+                raise ValueError("duplicate packaged dependency entry")
+            with app.open(x) as content:
+                h = hashlib.file_digest(content,"sha256").hexdigest()
+            if h not in artifacts:
+                raise ValueError("packaged JAR has no identical resolved Maven input")
+            found[x.filename] = {"sha256":h,"matchingInputs":sorted(artifacts[h])}
+    if not found:
+        raise ValueError("no packaged runtime dependencies")
+    return found
+
+
+def scan_maven(scanner, out, name, resolved):
+    jars=sorted(p for p in resolved.rglob("*") if p.is_file() and p.suffix in {".pom",".jar"})
+    if not any(p.suffix==".jar" for p in jars) or not any("maven-compiler-plugin" in p.name for p in jars):
+        raise ValueError("actual resolver inventory is incomplete")
+    if any(p.is_symlink() for p in jars):
+        raise ValueError("symbolic reference in resolver inventory")
+    inventory=out/(name+"-inventory.json")
+    save(inventory,{p.relative_to(resolved).as_posix():file_sha(p) for p in jars})
+    report=out/(name+".trivy.json")
+    subprocess.run([scanner,"fs","--no-progress","--scanners","vuln","--severity",
+                    "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL","--ignorefile",os.devnull,"--list-all-pkgs",
+                    "--format","json","--output",str(report),str(resolved)],check=True)
+    data=json.loads(report.read_text(encoding="utf-8"))
+    if data.get("Trivy",{}).get("Version")!=inspect.SCANNER_VERSION or data.get("ArtifactName")!=str(resolved):
+        raise ValueError("actual Maven scan identity mismatch")
+    rows=data.get("Results",[])
+    if not any(r.get("Class")=="lang-pkgs" and r.get("Packages") for r in rows):
+        raise ValueError("no Maven plugin/dependency packages reported")
+    count=sum(len(r.get("Vulnerabilities",[])) for r in rows)
+    return {"scan":{"status":"findings" if count else "clear","reportSha256":file_sha(report),"vulnerabilities":count},
+            "inventorySha256":file_sha(inventory),"resolverFiles":len(jars),"completedAt":stamp()}
+
+
+def main(scanner, out, version):
+    root=Path(capture(["git","rev-parse","--show-toplevel"]).decode().strip()).resolve()
+    out=out.resolve()
+    if not out.is_relative_to((root/".local").resolve()) or out.exists():
+        raise ValueError("choose a new, locally controlled evidence directory inside .local")
+    if capture(["git","status","--porcelain","--untracked-files=normal"]).strip():
+        raise ValueError("tracked checkout is not clean")
+    source=capture(["git","rev-parse","HEAD"]).decode().strip()
+    if capture(["git","branch","--show-current"]).decode().strip()!="main":
+        raise ValueError("a reviewed local main commit is required")
+    remote=capture(["git","ls-remote","--heads","origin","main"]).decode().split()
+    if remote!=[source,"refs/heads/main"]:
+        raise ValueError("local checkout is not current remote main")
+    if (root/"VERSION").read_text().strip() != version.removeprefix("v"):
+        raise ValueError("candidate version does not match VERSION")
+    seed=root/"api/target/maven-dependencies"
+    if not seed.is_dir() or not next(seed.rglob("*.jar"),None) or not next(seed.rglob("*.pom"),None):
+        raise ValueError("seed the repository's normal standard-CI Maven cache first")
+    targets,bases=plan(root,source,version,seed)
+    out.mkdir(parents=True)
+    stamp0=stamp()
+    files=out/"source.tar"
+    subprocess.run(["git","archive","-o",str(files),source],check=True)
+    tracked=out/"tracked"; tracked.mkdir()
+    with tarfile.open(files) as bundle:
+        bundle.extractall(tracked,filter="data")
+    # Build from that immutable source snapshot, not from ignored private files in the checkout.
+    # Never bind the general Maven cache (which may contain resolver metadata) into BuildKit.
+    sealed = out/"maven-input"
+    seed_input = sealed_seed(seed,sealed)
+    seed_manifest = out/"maven-input.json"
+    save(seed_manifest, seed_input)
+    targets,bases=plan(tracked,source,version,sealed)
+    save(out/"input.json",{"source":source,"version":version,"platform":"linux/amd64",
+        "startedAt":stamp0,"sourceArchiveSha256":file_sha(files),"mavenInputSha256":file_sha(seed_manifest),
+        "mavenInputFiles":len(seed_input),"targets":targets,"bases":bases})
+    scanner=str(scanner.resolve())
+    inspect.preflight_databases(scanner)
+    save(out/"scanner.json",json.loads(capture([scanner,"version","--format","json"])))
+    def scan_image(key,ref,expected=None):
+        first=image_info(ref,expected)
+        public={"id":first["id"],"orderedDiffIds":first["layers"]}
+        if key in targets:
+            inspect.inspect_fields(first,ref,source,version)
+        elif not any(v.endswith("@"+bases[ref]) for v in first["repoDigests"] or []):
+            raise ValueError("raw base does not match the declared pinned digest")
+        report=out/(key+".trivy.json")
+        summary=inspect.scan(scanner,"image",ref,report,public,stage=key)
+        sbom=out/(key+".cyclonedx.json")
+        subprocess.run([scanner,"image","--image-src","docker","--no-progress","--format","cyclonedx",
+                        "--output",str(sbom),ref],check=True)
+        if not json.loads(sbom.read_text(encoding="utf-8")).get("components"):
+            raise ValueError("SBOM lacks components")
+        if image_info(ref,expected)!=first:
+            raise ValueError("image identity changed while collecting evidence")
+        return {"ref":ref,"id":first["id"],"orderedDiffIds":first["layers"],"scan":summary,
+                "sbomSha256":file_sha(sbom),"collectedAt":stamp()}
+    results={}
+    source_raw=out/"source.trivy.json"
+    results["source"]={"scan":inspect.scan(scanner,"fs",str(tracked),source_raw,stage="tracked-source")}
+    save(out/"source.receipt.json",results["source"])
+    for idx,ref in enumerate(sorted(bases)):
+        subprocess.run(["docker","pull","--platform","linux/amd64",ref],check=True)
+        key=f"base-{idx+1}"
+        results[key]=scan_image(key,ref)
+        save(out/(key+".receipt.json"),results[key])
+    bake=out/"graph.json"
+    save(bake,{"group":{"default":{"targets":sorted(targets)}},"target":{k:t["target"] for k,t in targets.items()}})
+    meta=out/"buildkit.json"
+    subprocess.run(["docker","buildx","bake","-f",str(bake),"--load","--progress=plain",
+                    "--metadata-file",str(meta)],check=True)
+    built=json.loads(meta.read_text(encoding="utf-8"))
+    for key,definition in targets.items():
+        digest=built[key].get("containerimage.config.digest")
+        if not isinstance(digest,str) or not inspect.DIGEST.fullmatch(digest):
+            raise ValueError(f"missing actual exported config digest: {key}")
+        results[key]=scan_image(key,definition["target"]["tags"][0],digest)
+        save(out/(key+".receipt.json"),results[key])
+    # Inspect both caches captured by the exact build stages. Their union alone is not the runtime classpath.
+    for name,stage,path in (("test-resolver","api-test","/repo"),("build-resolver","api-build","/resolved")):
+        resolver=out/name
+        docker_cp(results[stage]["id"],path,resolver)
+        results[name]=scan_maven(scanner,out,name,resolver)
+        save(out/(name+".receipt.json"),results[name])
+    api_files=out/"api-runtime-files"
+    docker_cp(results["api"]["id"],"/app",api_files)
+    app=api_files/"api.jar"
+    if not app.is_file() or app.is_symlink():
+        raise ValueError("missing runtime application archive")
+    packages=check_packaged_jars(app,out/"build-resolver")
+    save(out/"packaged-runtime-libs.json",{"jarSha256":file_sha(app),"sourceImageId":results["api"]["id"],
+        "builderImageId":results["api-build"]["id"],"libraries":packages})
+    # Feed the same four application image IDs + independently-built database image to the existing
+    # candidate overlay, never a replacement image rebuilt from the same commit.
+    images={k:{"ref":results[k]["ref"],"id":results[k]["id"]} for k in sorted(RUNTIME)}
+    save(out/"runtime-identities.json",{"images":images})
+    # Applicability-specific license/source disposition and human review remain separate from scan counts.
+    save(out/"receipt.json",{"source":source,"version":version,"startedAt":stamp0,"completedAt":stamp(),
+         "platform":"linux/amd64","sourceArchiveSha256":file_sha(files),"buildMetadataSha256":file_sha(meta),
+         "runtimeIdentitiesSha256":file_sha(out/"runtime-identities.json"),
+         "packagedLibrariesSha256":file_sha(out/"packaged-runtime-libs.json"),
+         "results":results,"promotionAllowed":False,"licenseAndSourceReviewRequired":True})
+    return int(any(entry["scan"]["status"]!="clear" for entry in results.values()))
+
+
+if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scanner",type=Path)
+    parser.add_argument("output",type=Path)
+    parser.add_argument("version")
+    args=parser.parse_args()
+    raise SystemExit(main(args.scanner,args.output,args.version))

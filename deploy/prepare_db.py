@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 from deploy.inspect_candidate import DIGEST, FINDINGS, SCANNER_VERSION, scan
 
@@ -80,9 +79,22 @@ def require(receipt, expected_recipe, inspect=docker):
     return image
 
 
+def raw_report_path(receipt):
+    return receipt.with_name(receipt.name + ".trivy.json")
+
+
+def verify_raw(path, summary):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing original database scan")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != summary["reportSha256"]:
+            raise ValueError("Original database scan digest mismatch")
+
+
 def prepare(scanner, output):
     source = recipe_digest()
-    if output.exists():
+    raw_path = raw_report_path(output)
+    if any(p.exists() or p.is_symlink() for p in (output, raw_path)):
         raise ValueError("Choose a new private database receipt path")
     # No alternate pulls or old tags: capture the actual build result and scan that exact local image.
     built = docker("build", "--quiet", "--platform", "linux/amd64", str(RECIPE))
@@ -91,9 +103,10 @@ def prepare(scanner, output):
     selected = identity(ref)
     if selected["id"] != built:
         raise ValueError("Actual database build identity changed")
-    with tempfile.TemporaryDirectory(prefix="tillweave-db-gate-") as private:
-        summary = scan(scanner, "image", ref, Path(private) / "db.json", selected, stage="db")
-        check_scan(summary)
+    # Keep the actual raw report beside the private receipt, including failed/findings scans.
+    summary = scan(scanner, "image", ref, raw_path, selected, stage="db")
+    check_scan(summary)
+    verify_raw(raw_path, summary)
     if source != recipe_digest() or identity(ref) != selected:
         raise ValueError("Database recipe or image changed during scan")
     receipt = {"schemaVersion": 1, "recipeSHA256": source, "scannerVersion": SCANNER_VERSION,
@@ -105,7 +118,11 @@ def prepare(scanner, output):
 
 
 def load_required(path, inspect=docker):
-    return require(json.loads(Path(path).read_text(encoding="utf-8")), recipe_digest(), inspect)
+    receipt = Path(path)
+    data = json.loads(receipt.read_text(encoding="utf-8"))
+    selected = require(data, recipe_digest(), inspect)
+    verify_raw(raw_report_path(receipt), data["scan"])
+    return selected
 
 
 def main(argv):

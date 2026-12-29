@@ -1,0 +1,73 @@
+from pathlib import Path
+import tempfile
+import unittest
+from deploy.collect_build_stages import RECIPES, plan
+
+ROOT=Path(__file__).resolve().parents[1]
+SOURCE="a"*40
+
+class BuildCoverageTest(unittest.TestCase):
+    def test_all_actual_stages_and_test_recipes_must_be_named(self):
+        targets,bases=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
+        self.assertEqual(set(targets),{"api-build","api","api-test","web-build","web","db-fetch","db-compiler","db","worker","worker-test","agent"})
+        self.assertEqual(len(bases),6)
+        self.assertIn("mavenrepo",targets["api-test"]["target"]["contexts"])
+        self.assertTrue(all(b.startswith("sha256:") for b in bases.values()))
+        self.assertEqual(len(set(v["target"]["tags"][0] for v in targets.values())),11)
+
+    def test_unpinned_or_new_stage_never_reports_complete(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            for _,(ctx,name,_) in RECIPES.items():
+                p=root/ctx/name
+                p.parent.mkdir(parents=True,exist_ok=True)
+                p.write_bytes((ROOT/ctx/name).read_bytes())
+            p=root/"worker/Dockerfile"
+            p.write_text("FROM alpine:latest\n")
+            with self.assertRaisesRegex(ValueError,"new or unpinned"):
+                plan(root,SOURCE,"v1.2.0",root/"cache")
+            p.write_text((ROOT/"worker/Dockerfile").read_text()+"\nFROM alpine@sha256:"+"b"*64+" AS hidden\n")
+            with self.assertRaisesRegex(ValueError,"new or unpinned"):
+                plan(root,SOURCE,"v1.2.0",root/"cache")
+
+    def test_sealed_seed_ignores_private_metadata_and_detects_wrong_hash(self):
+        from deploy.seal_maven_inputs import sealed_seed
+        import hashlib, zipfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); seed=root/"cache"; f=seed/"sample"/"lib"/"1"
+            f.mkdir(parents=True)
+            pom=f/"lib-1.pom"; jar=f/"lib-1.jar"
+            pom.write_text("<project><groupId>sample</groupId><artifactId>lib</artifactId><version>1</version></project>")
+            with zipfile.ZipFile(jar,"w") as z:
+                z.writestr("file","sample")
+            for p in (pom,jar):
+                p.with_name(p.name+".sha256").write_text(hashlib.sha256(p.read_bytes()).hexdigest())
+            (seed/"settings.xml").write_text("<settings/>")
+            (f/"_remote.repositories").write_text("fixture")
+            out=root/"out"; manifest=sealed_seed(seed,out)
+            self.assertEqual(set(manifest),{p.relative_to(seed).as_posix() for p in (pom,jar)})
+            self.assertEqual({p.name for p in out.rglob("*") if p.is_file()},
+                             {pom.name,jar.name,pom.name+".sha256",jar.name+".sha256"})
+            side=jar.with_name(jar.name+".sha256");side.write_text("0"*64)
+            with self.assertRaisesRegex(ValueError,"checksum mismatch"):
+                sealed_seed(seed,root/"bad")
+            side.unlink()
+            with self.assertRaisesRegex(ValueError,"without a verified checksum"):
+                sealed_seed(seed,root/"missing")
+
+    def test_packaged_runtime_jars_must_match_exact_builder_bytes(self):
+        from deploy.collect_build_stages import check_packaged_jars
+        import zipfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); cache=root/"cache";cache.mkdir()
+            (cache/"first.jar").write_bytes(b"actual")
+            (cache/"unused.jar").write_bytes(b"cache only")
+            bundle=root/"api.jar"
+            with zipfile.ZipFile(bundle,"w") as z:
+                z.writestr("BOOT-INF/lib/first.jar",b"actual")
+            mapped=check_packaged_jars(bundle,cache)
+            self.assertEqual(list(mapped),["BOOT-INF/lib/first.jar"])
+            self.assertEqual(mapped["BOOT-INF/lib/first.jar"]["matchingInputs"],["first.jar"])
+            (cache/"first.jar").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError,"no identical"):
+                check_packaged_jars(bundle,cache)
