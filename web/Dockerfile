@@ -4,7 +4,7 @@ ENV RUSTUP_TOOLCHAIN=1.101.0 CARGO_HOME=/build/cargo CARGO_TARGET_DIR=/build/tar
 WORKDIR /build
 COPY native-css/build_binding.py native-css/materials.json /recipe/
 ADD --checksum=sha256:8f27a76a106ad68aea996451551a0952b48113b9971eff580b49d730689a5a2d https://codeload.github.com/parcel-bundler/lightningcss/zip/1d680fa14e9a089c92dc0929f869d6757ae91c30 /build/source.zip
-RUN gnu && rm -rf /build/target
+RUN python3 /recipe/build_binding.py /build/source.zip /build/source --abi gnu --evidence /out/proof --output /out/lightningcss.node && rm -rf /build/target
 
 FROM rust:1.101.0-alpine3.24@sha256:35e1d77c3d3b5ba76e45a220f399bb331f6fdec5542b902bbbf76f4cd5c925ac AS css-musl
 RUN apk add --no-cache python3 build-base ca-certificates
@@ -13,7 +13,7 @@ ENV RUSTUP_TOOLCHAIN=1.101.0 CARGO_HOME=/build/cargo CARGO_TARGET_DIR=/build/tar
 WORKDIR /build
 COPY native-css/build_binding.py native-css/materials.json /recipe/
 ADD --checksum=sha256:8f27a76a106ad68aea996451551a0952b48113b9971eff580b49d730689a5a2d https://codeload.github.com/parcel-bundler/lightningcss/zip/1d680fa14e9a089c92dc0929f869d6757ae91c30 /build/source.zip
-RUN musl && rm -rf /build/target
+RUN python3 /recipe/build_binding.py /build/source.zip /build/source --abi musl --evidence /out/proof --output /out/lightningcss.node && rm -rf /build/target
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS build
 RUN apk add --no-cache nodejs=24.24.0-r0 python3 ca-certificates

@@ -4,6 +4,15 @@ from deploy import web_tool_closure as c
 
 
 class WebClosureTest(unittest.TestCase):
+    def test_each_native_stage_actually_invokes_the_compiler(self):
+        import shlex
+        f=(Path(__file__).resolve().parents[1]/"web/Dockerfile").read_text()
+        for abi in ("gnu","musl"):
+            stage=f.split(" AS css-"+abi+"\n",1)[1].split("\nFROM ",1)[0]
+            calls=[shlex.split(l[4:].split(" && ",1)[0]) for l in stage.splitlines() if l.startswith("RUN ")]
+            self.assertIn(["python3","/recipe/build_binding.py","/build/source.zip","/build/source",
+                           "--abi",abi,"--evidence","/out/proof","--output","/out/lightningcss.node"],calls)
+
     def test_pagination_keeps_originals_and_separate_ecosystems(self):
         calls=[]
         def request(rows):
