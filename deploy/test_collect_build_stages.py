@@ -7,6 +7,22 @@ ROOT=Path(__file__).resolve().parents[1]
 SOURCE="a"*40
 
 class BuildCoverageTest(unittest.TestCase):
+    def test_actual_maven_launcher_and_one_answer_per_jar(self):
+        import hashlib, json
+        from deploy.maven_launcher import actual, request_coordinates, verify_response
+        with tempfile.TemporaryDirectory() as d:
+            h=Path(d);(h/"lib").mkdir();(h/"boot").mkdir()
+            j=h/"lib/a.jar";j.write_bytes(b"x")
+            spec={"files":{"lib/a.jar":{"sha256":hashlib.sha256(b"x").hexdigest(),"coordinate":"io.test:a:1"}}}
+            rows=actual(h,spec)
+            self.assertEqual(request_coordinates(rows)["queries"][0]["package"]["name"],"io.test:a")
+            self.assertEqual(verify_response(rows,b'{"results":[{}]}'),{})
+            self.assertEqual(verify_response(rows,b'{"results":[{"vulns":[{"id":"TEST"}]}]}'),{"lib/a.jar":["TEST"]})
+            for raw in (b'{"results":[]}',b'{"results":[{"unexpected":[]}]}',b'{"results":[{"vulns":[{}]}]}'):
+                with self.assertRaises(ValueError):verify_response(rows,raw)
+            j.write_bytes(b"y")
+            with self.assertRaises(ValueError):actual(h,spec)
+
     def test_seed_must_match_the_exact_candidate_pom(self):
         from deploy.seal_maven_inputs import checked_source_pom_marker
         with tempfile.TemporaryDirectory() as d:

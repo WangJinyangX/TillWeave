@@ -18,6 +18,7 @@ from deploy import inspect_candidate as inspect
 from deploy.seal_maven_inputs import sealed_seed
 from deploy.oci_stage import streamed as verified_archive
 from deploy.stage_edges import verify_copies
+from deploy import maven_launcher
 
 RECIPES = {
     "api": ("api", "Dockerfile", ("build", None)),
@@ -238,6 +239,22 @@ def main(scanner, out, version):
             raise ValueError(f"missing BuildKit output metadata: {key}")
         results[key]=scan_image(key,definition["target"]["tags"][0],built[key])
         save(out/(key+".receipt.json"),results[key])
+    # Same official distribution in both stages; inspect each actual stage, not its recipe label.
+    launcher_spec=json.loads((tracked/"deploy/maven-launcher-3.10.3.json").read_bytes())
+    launcher_stages={}
+    for key in ("api-build","api-test"):
+        home=out/(key+"-maven-home");home.mkdir()
+        for folder in ("boot","lib"):docker_cp(results[key]["id"],"/usr/share/maven/"+folder,home/folder)
+        launcher_stages[key]={"image":results[key]["id"],"inputs":maven_launcher.actual(home,launcher_spec)}
+    if launcher_stages["api-build"]["inputs"]!=launcher_stages["api-test"]["inputs"]:
+        raise ValueError("Build and test launch Maven with different inputs")
+    common=launcher_stages["api-build"]["inputs"]
+    flags=maven_launcher.audit(common,out/"maven-launcher-advisories.raw.json")
+    launcher_receipt=out/"maven-launcher.json"
+    save(launcher_receipt,{"distribution":launcher_spec["distribution"],"stages":launcher_stages,
+                           "checkedAt":stamp(),"knownAdvisories":flags})
+    results["maven-launcher"]={"scan":{"status":"findings" if flags["findings"] else "clear",
+        "reportSha256":flags["responseSha256"]},"inventorySha256":file_sha(launcher_receipt)}
     edge_records = verify_copies(results,version)
     save(out/"copied-build-edges.json",edge_records)
     # Inspect both caches captured by the exact build stages. Their union alone is not the runtime classpath.
