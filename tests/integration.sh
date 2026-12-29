@@ -3,14 +3,14 @@ set -eu
 cd "$(dirname "$0")/../db"
 export MSYS_NO_PATHCONV=1
 case "${1:-}" in
-    ""|api|web|web-store-coverage|worker|agent|agent-scenarios) ;;
+    ""|api|web|web-store-coverage|web-store-negative|worker|agent|agent-scenarios) ;;
     *) echo "Unknown integration suite" >&2; exit 2 ;;
 esac
 source_dir=$(pwd -W 2>/dev/null || pwd)
 db_image=$(cd .. && python -m deploy.prepare_db id)
 if [ "${1:-}" = worker ]; then
     image=$(docker build -q -f ../worker/Dockerfile.test ../worker)
-elif [ "${1:-}" = api ] || [ "${1:-}" = web-store-coverage ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
+elif [ "${1:-}" = api ] || [ "${1:-}" = web-store-coverage ] || [ "${1:-}" = web-store-negative ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
     version=$(cat ../VERSION)
     case "$version" in *[!0-9.]*) echo 'Invalid application VERSION' >&2; exit 1 ;; esac
     printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -25,7 +25,7 @@ fi
 mode=${1:-}
 requested=$mode
 if [ "$mode" = agent-scenarios ]; then mode=agent; fi
-if [ "$mode" = web-store-coverage ]; then mode=web; fi
+if [ "$mode" = web-store-coverage ] || [ "$mode" = web-store-negative ]; then mode=web; fi
 if [ "$mode" = agent ]; then
     test "${TW_AGENT_ACCEPTANCE:-}" = synthetic
     test -n "${TW_AGENT_URL:-}"
@@ -103,11 +103,13 @@ store_coverage() {
         -v "$source_dir/../tests/fixtures/store_coverage_seed.py:/app/store_coverage_seed.py:ro" \
         -e TW_COVERAGE_FIXTURE=synthetic -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
         --entrypoint python "$worker" -m store_coverage_seed
-    if [ "$1" = isolated-fixture ]; then
+    coverage_scope=all
+    if [ "$requested" = web-store-negative ]; then coverage_scope=negative; fi
+    if [ "$1" = isolated-fixture ] && [ "$coverage_scope" = all ]; then
         # This is deliberately before the independent API assertions revoke/stale the synthetic inputs.
         (cd "$source_dir/../web" && node locked-tool/run.mjs test --grep '@store-batch' --output=test-results/store-batch)
     fi
-    TW_COVERAGE_DB="$db" TW_COVERAGE_LABEL="${run_label#*=}" TW_COVERAGE_PROVIDER_MODE="$1" \
+    TW_COVERAGE_DB="$db" TW_COVERAGE_LABEL="${run_label#*=}" TW_COVERAGE_PROVIDER_MODE="$1" TW_COVERAGE_TEST_SCOPE="$coverage_scope" \
         python -u ../agent/evaluation/store_coverage.py
 }
 if [ "$mode" = worker ]; then
@@ -159,7 +161,7 @@ if [ "$mode" = web ]; then
     TW_TEST_WEB_PORT=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
     export TW_TEST_WEB_PORT
     cd ../web
-    if [ "$requested" != web-store-coverage ]; then
+    if [ "$requested" != web-store-coverage ] && [ "$requested" != web-store-negative ]; then
         node locked-tool/run.mjs test --grep-invert '补齐后|推进复盘|通知接手|@period|@store-batch'
     else
         # The initial browser group normally completes the partial B demo delivery.
@@ -185,7 +187,7 @@ if [ "$mode" = web ]; then
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
         --entrypoint java "$image" -jar "$api_jar")
     unset TW_AGENT_TOKEN
-    if [ "$requested" = web-store-coverage ]; then
+    if [ "$requested" = web-store-coverage ] || [ "$requested" = web-store-negative ]; then
         store_coverage isolated-fixture
         exit 0
     fi

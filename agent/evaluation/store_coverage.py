@@ -99,12 +99,29 @@ def main():
     owned()
     packet=(destination(Path(__file__).resolve().parents[2],os.environ["TW_CANDIDATE_TRIAL_PROJECT"])
             if mode=="exact-candidate-live-service" else None)
-    wait_for_api(); runs={n:check_card(n,mode,packet) for n in (5,6,10)}
-    s,path=runs[6]; gapreport,gap,inq=query(s,"batch-line-gap",6)
+    test_scope=os.getenv("TW_COVERAGE_TEST_SCOPE","all")
+    if test_scope not in {"all","negative"} or (test_scope=="negative" and mode!="isolated-fixture"):
+        raise ValueError("negative-only checks are isolated fixture regressions")
+    # The negative-only mode reconstitutes just the two successful cards needed
+    # for permission and stale-reference tests; all real-provider runs remain full.
+    wait_for_api(); runs={n:check_card(n,mode,packet) for n in ((6,10) if test_scope=="negative" else (5,6,10))}
+    s,path=runs[6]
+    totalreport,total,inq=query(s,"batch-total-gap",6)
+    card=s.ask("bounded-batch-total-gap",total,inq,"explain")
+    assert totalreport["comparable"]==5 and card["trace"]["status"]=="gap"
+    assert card["trace"]["requests"]==0 and card["trace"]["model"] is None and card["nextCheck"] is None
+    assert not any(k.startswith("store_products.") for k in card["facts"])
+    gapreport,gap,inq=query(s,"batch-line-gap",6)
+    assert gapreport["comparable"]==6
     card=s.ask("bounded-batch-line-gap",gap,inq,"explain")
     if packet is not None: record(packet,"missing",project(card,gapreport))
     assert card["trace"]["status"]=="product_gap" and card["trace"]["requests"]==0 and card["trace"]["model"] is None
     assert card["facts"]["store_products.0.covered"]["value"]=="5/6"
+    assert card["nextCheck"] is None
+    pos=next(i for i,row in enumerate(gapreport["rows"],1) if row["store"]["code"]=="S6")
+    prefix=f"store_products.0.s{pos}_"
+    assert "本期" in card["facts"][prefix+"gap"]["value"]
+    assert not any(k.startswith(prefix+"item_") for k in card["facts"])
     assert any(k.endswith("_gap") and "本期" in v["value"] for k,v in card["facts"].items())
     # Negative cases on isolated synthetic identities and data only, after all business checks.
     sql("DELETE FROM tw.store_grant g USING tw.store s,tw.account a WHERE g.store_id=s.store_id AND g.account_id=a.account_id AND a.login='coverage_10' AND s.code='S10'")
