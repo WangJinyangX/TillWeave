@@ -59,6 +59,34 @@ class WebClosureTest(unittest.TestCase):
             with self.subTest(raw=raw),tempfile.TemporaryDirectory() as root,self.assertRaises(ValueError):
                 c.audit([("crates.io","alpha","1")],Path(root)/"out",lambda rows:raw)
 
+    def test_fork_commit_results_require_all_pages_and_the_exact_revision(self):
+        ids="a"*40;calls=[]
+        def request(q):
+            calls.append(q);return json.dumps({"results":[{"next_page_token":"two"} if len(calls)==1 else {"vulns":[{"id":"record"}]}]}).encode()
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(c.advisory_commit(ids,Path(t),request),["record"])
+            self.assertEqual(calls,[[{"commit":ids}],[{"commit":ids,"page_token":"two"}]])
+        with tempfile.TemporaryDirectory() as t,self.assertRaises(ValueError):
+            c.advisory_commit("truncated",Path(t),request)
+
+    def test_native_bundler_rejects_wrong_stage_member_and_archive_before_network(self):
+        from deploy import rolldown_source as b
+        import base64
+        for abi in ("gnu","musl"):
+            name="@rolldown/binding-linux-x64-"+abi; path="node_modules/"+name; sri="sha512-"+base64.b64encode(bytes(64)).decode()
+            tar="https://registry.npmjs.org/"+name+"/-/binding-linux-x64-"+abi+"-1.6.0.tgz"
+            locked={"packages":{path:{"version":"1.6.0","resolved":tar,"integrity":sri}}}
+            pkg={"path":path,"name":name,"version":"1.6.0","artifact":{"url":tar,"integrity":sri},
+                 "files":[{"path":"rolldown-binding.linux-x64-"+abi+".node","bytes":12,"sha256":b.PINS[abi][1]}]}
+            inv={"packages":[pkg],"platform":{"libc":"glibc" if abi=="gnu" else "musl"}}
+            def no_network(_):self.fail("non-matching physical inputs should fail before any download")
+            with tempfile.TemporaryDirectory() as t:
+                with self.assertRaisesRegex(ValueError,"Actual native"):
+                    b.binding(abi,locked,inv,[12,"f"*64],Path(t),no_network)
+                with self.assertRaisesRegex(ValueError,"official archive"):
+                    pkg["artifact"]["url"]+=".different"
+                    b.binding(abi,locked,inv,[12,b.PINS[abi][1]],Path(t),no_network)
+
     def test_incomplete_compiler_binding_fails(self):
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:

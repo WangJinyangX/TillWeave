@@ -9,6 +9,7 @@ import re
 import tomllib
 from collections import defaultdict
 from deploy.stage_edges import inert, from_container
+from deploy.rolldown_source import binding as bundler_binding
 from pathlib import Path
 import urllib.request
 
@@ -136,6 +137,26 @@ def audit(coordinates,out,request=fetch_batch):
             "rawFindings":[[eco,n,v,s] for (eco,n,v),s in sorted(results.items()) if s]}
 
 
+def advisory_commit(commit, out, request=fetch_batch):
+    if not re.fullmatch("[0-9a-f]{40}",commit):raise ValueError("Exact source revision required")
+    seen=set();ids=set();token=None
+    for page in range(100):
+        query={"commit":commit,**({"page_token":token} if token else {})}
+        dump(out/f"bundler-fork-{page:03}-request.json",{"queries":[query]})
+        raw=request([query])
+        with (out/f"bundler-fork-{page:03}-response.json").open("xb") as f:f.write(raw)
+        rows=json.loads(raw)["results"]
+        if len(rows)!=1 or set(rows[0])-{"vulns","next_page_token"}:raise ValueError("Incomplete source advisory response")
+        for r in rows[0].get("vulns",[]):
+            if not isinstance(r.get("id"),str) or not r["id"]:raise ValueError("Missing source advisory ID")
+            ids.add(r["id"])
+        token=rows[0].get("next_page_token")
+        if not token:return sorted(ids)
+        if not isinstance(token,str) or token in seen:raise ValueError("Invalid source advisory pagination")
+        seen.add(token)
+    raise ValueError("Incomplete source advisory pagination")
+
+
 def collect(root, out, images, copy):
     provenance={};coords=set()
     for abi in ["gnu","musl"]:
@@ -157,7 +178,19 @@ def collect(root, out, images, copy):
         if path:
             name=path.rsplit("node_modules/",1)[-1]
             coords.add(("npm",name,package["version"]))
+    tool_path="/app/node_modules/@rolldown/binding-linux-x64-musl/rolldown-binding.linux-x64-musl.node"
+    with inert(images["web-build"]["id"]) as ident:
+        tool=from_container(ident,tool_path)
+    if set(tool)!={"."}:raise ValueError("Missing actual native bundler in stage")
+    bundler,declared_bundler=bundler_binding("musl",json.loads((root/"web/package-lock.json").read_bytes()),original,tool["."],web)
+    coords.update(("crates.io",n,v) for n,v in declared_bundler)
+    dependency=bundler["declaredGitSource"]
+    coords.add(("crates.io",dependency["name"],dependency["version"]))
     findings=audit(sorted(coords),out/"web-actual-tool-osv")
+    # A fork's declared version is not an authenticated crates.io artifact. Retain
+    # both conservative version results and a distinct query of the exact fork.
+    source_hits=advisory_commit(dependency["commit"],out/"web-actual-tool-osv")
+    findings["bundlerGitSourceFindings"]=source_hits
     # Keep every raw match. The independent review can now distinguish an actually
     # compiled crate from a downloaded archive or an unselected lock entry.
     roles={}
@@ -165,11 +198,13 @@ def collect(root, out, images, copy):
         nv=[n,v]
         if eco=="crates.io":
             roles[n+"@"+v]={abi:{"declared":nv in r["declared"],"fetched":nv in r["packages"],"compiled":nv in r["compiledRegistry"]} for abi,r in provenance.items()}
+            roles[n+"@"+v]["upstreamBundlerDeclared"]=(n,v) in declared_bundler
+            roles[n+"@"+v]["upstreamBundlerForkVersionOnly"]=(n,v)==(dependency["name"],dependency["version"])
         else:
             roles["npm:"+n+"@"+v]={"declared":True,"actuallyInstalledInMuslBuild":any((r["name"],r["version"])==(n,v) for r in original["packages"])}
     findings["inputRoles"]=roles
-    result={"sourceInputs":provenance,"originalWebInventorySHA256":digest(web/"upstream.json"),
+    result={"sourceInputs":provenance,"nativeBundler":bundler,"originalWebInventorySHA256":digest(web/"upstream.json"),
             "modifiedBindingReceiptSHA256":digest(web/"modified.json"),"knownAdvisories":findings}
     public=out/"web-actual-tool-closure.json";dump(public,result)
-    return {"scan":{"status":"findings" if findings["rawFindings"] else "clear","reportSha256":digest(public),
-                    "rawMatches":len(findings["rawFindings"])},"inventorySha256":digest(public)}
+    return {"scan":{"status":"findings" if findings["rawFindings"] or source_hits else "clear","reportSha256":digest(public),
+                    "rawMatches":len(findings["rawFindings"])+len(source_hits)},"inventorySha256":digest(public)}

@@ -16,7 +16,7 @@ from io import BytesIO
 
 FILES={
     "node":{"node-tool.json","core-feed.json","release-index.json"},
-    "upstream":{"host-platform.json","upstream.json","modified.json","native-cases.json","source.json","image-id.txt","docker-build.log","browser.json"},
+    "upstream":{"host-platform.json","upstream.json","modified.json","native-cases.json","source.json","image-id.txt","docker-build.log","browser.json","rolldown-attestation.json","rolldown-Cargo.lock","rolldown-binding.json"},
     "compiler":{"rustc.txt","cargo.txt","normal-build-tree.txt","selected-public.json","physical-crates.json","compiler.jsonl","cargo-metadata.json","Cargo.lock","LICENSE","receipt.json"},
 }
 COLLECT=tuple(FILES)

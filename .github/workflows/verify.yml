@@ -42,6 +42,7 @@ jobs:
           raw="$RUNNER_TEMP/tw-css-compiler"
           node locked-tool/platform.mjs > "$raw/host-platform.json"
           python3 locked-tool/install.py --project . --platform "$raw/host-platform.json" --work "$raw/materials" --inventory "$raw/upstream.json"
+          python3 ../deploy/rolldown_source.py --project . --inventory "$raw/upstream.json" --evidence "$raw"
           python3 native-css/install_binding.py . "$raw/lightningcss.node" "$raw/proof" "$raw/upstream.json" "$raw/modified.json"
           node native-css/check_binding.mjs node_modules/lightningcss-linux-x64-gnu/lightningcss.linux-x64-gnu.node > "$raw/native-cases.json"
           node locked-tool/run.mjs build
@@ -68,7 +69,7 @@ jobs:
           for name in node-tool.json core-feed.json release-index.json; do
             if test -f "$RUNNER_TEMP/tillweave-node/$name"; then cp "$RUNNER_TEMP/tillweave-node/$name" "$inputs/node/"; fi
           done
-          for name in host-platform.json upstream.json modified.json native-cases.json docker-build.log browser.json; do
+          for name in host-platform.json upstream.json modified.json native-cases.json docker-build.log browser.json rolldown-attestation.json rolldown-Cargo.lock rolldown-binding.json; do
             if test -f "$raw/$name"; then cp "$raw/$name" "$inputs/upstream/"; fi
           done
           if test -f "$raw/image-id"; then cp "$raw/image-id" "$inputs/upstream/image-id.txt"; fi
