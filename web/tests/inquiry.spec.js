@@ -180,7 +180,7 @@ test('补齐后调查执行前和请求在途的取消互斥', async ({page}) =>
   await expect(answer).toContainText('调查服务调用尝试 1 次')
 })
 
-test('@store-batch 十店有界证据：真实页面核验单店商品和退款的两期版本', async ({page}) => {
+test('@store-batch 十店有界证据：真实页面核验单店商品和退款的两期版本', async ({page}, testInfo) => {
   test.setTimeout(90000)
   await enterSource(page,'batch-complete','coverage_10')
   const ready = page.waitForResponse(r=>r.url().endsWith('/answer') && r.status()===200)
@@ -208,12 +208,16 @@ test('@store-batch 十店有界证据：真实页面核验单店商品和退款�
     await expect(proof).toContainText(store.current.version)
     await expect(proof).toContainText(store.baseline.version)
     await expect(proof).not.toContainText(scope.locations[(pos+1)%10].current.version)
+    if (kind==='line' && process.env.TW_STORE_SCREENSHOT==='synthetic')
+      await page.screenshot({path:testInfo.outputPath('synthetic-ten-store-evidence.png'),animations:'disabled'})
     await proof.getByRole('button',{name:'查看对应明细'}).click()
     const detail=page.getByRole('dialog').last()
     if (kind==='line') await expect(detail.locator('.product[aria-pressed=true]')).toContainText('RICE')
     else {
       await expect(detail.getByRole('button',{name:'全店退款',exact:true})).toHaveAttribute('aria-pressed','true')
       await expect(detail.locator('details summary').filter({hasText:'S6-2026-12-08-1'})).toContainText('¥7.19')
+      if (process.env.TW_STORE_SCREENSHOT==='synthetic')
+        await detail.screenshot({path:testInfo.outputPath('synthetic-store-refund-drilldown.png'),animations:'disabled'})
     }
     await detail.getByRole('button',{name:'返回调查'}).click()
     await expect(proof).toBeVisible()
