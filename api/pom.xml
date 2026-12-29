@@ -13,6 +13,8 @@
   <version>1.2.0</version>
   <properties>
     <java.version>21</java.version>
+    <!-- Used only by plugins whose real class realms still select vulnerable 3.x. -->
+    <patched.build.plexus-utils.version>3.6.4</patched.build.plexus-utils.version>
   </properties>
   <dependencies>
     <dependency>
@@ -48,13 +50,21 @@
           <dependency>
             <groupId>org.codehaus.plexus</groupId>
             <artifactId>plexus-utils</artifactId>
-            <version>3.6.4</version>
+            <version>${patched.build.plexus-utils.version}</version>
           </dependency>
         </dependencies>
       </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <!-- Repackaging loads its own 3.5.1, independently of resources or compiler plugins. -->
+        <dependencies>
+          <dependency>
+            <groupId>org.codehaus.plexus</groupId>
+            <artifactId>plexus-utils</artifactId>
+            <version>${patched.build.plexus-utils.version}</version>
+          </dependency>
+        </dependencies>
       </plugin>
     </plugins>
   </build>
