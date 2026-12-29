@@ -161,6 +161,14 @@ if [ "$mode" = web ]; then
     cd ../web
     if [ "$requested" != web-store-coverage ]; then
         node locked-tool/run.mjs test --grep-invert '补齐后|推进复盘|通知接手|@period|@store-batch'
+    else
+        # The initial browser group normally completes the partial B demo delivery.
+        # Keep the focused path independent while exercising the same real worker.
+        docker run --rm --label "$run_label" --network "container:$db" \
+            -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
+            -v "$source_dir/../tests/fixtures/complete_demo_supplement.py:/app/complete_demo_supplement.py:ro" \
+            -e TW_COVERAGE_FIXTURE=synthetic -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
+            --entrypoint python "$worker" -m complete_demo_supplement
     fi
     docker exec "$db" psql -X -U tw_api -f /db/test/assortment.sql
     publish_demo complete --inquiry
