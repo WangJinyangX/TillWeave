@@ -3,7 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 from coverage_packet import destination, project, record
 import json, os, subprocess
-from acceptance import Session, wait_for_api
+from acceptance import MODEL, Session, wait_for_api
 from candidate_guard import candidate_deadline, remaining, require_ephemeral_database
 
 def amount(n):
@@ -46,6 +46,10 @@ def check_card(n, mode, packet=None):
     card=s.ask("bounded-batch-"+str(n),path,inq,"explain")
     if packet is not None: record(packet,"case-"+str(n),project(card,report))
     t=card["trace"]; facts=card["facts"]
+    if mode in {"existing-live-service","exact-candidate-live-service"}:
+        # A fixture, different provider model or unmetered response is not live evidence.
+        # Session.ask already printed the actual trace, also when this gate rejects it.
+        assert t["model"]==MODEL and t["requests"]>0 and t["inputTokens"]>0 and t["outputTokens"]>0
     assert t["status"]=="complete" and t["tools"][0]=={"tool":"store_products","position":0}
     assert 1<=len(t["tools"])<=6 and t["requests"]==len(t["tools"])+1
     assert t["inputTokens"]>0 and t["elapsedMs"]<=30000 and "store_products.0.covered" in t["refs"]
