@@ -17,8 +17,8 @@ from datetime import datetime, timezone
 
 from deploy import inspect_candidate as inspect
 from deploy.seal_maven_inputs import sealed_seed
-from deploy.oci_stage import streamed as verified_archive, bind as bind_archive
-from deploy.private_scanner import Scanner as PrivateScanner
+from deploy.oci_stage import streamed as verified_archive
+from deploy.private_scanner import Scanner as PrivateScanner, bind_saved_archive, sha as stable_sha
 from deploy.stage_edges import verify_copies
 from deploy import maven_launcher, web_tool_closure
 
@@ -153,7 +153,7 @@ def scan_maven(scanner, out, name, resolved, private=None):
                         "--format","json","--output",str(report),str(resolved)],check=True)
         data=json.loads(report.read_text(encoding="utf-8"))
     else:
-        data=private.maven(resolved,report)
+        data, original_sha=private.maven(resolved,report)
     expected_artifact = str(resolved) if private is None else "/input"
     if data.get("Trivy",{}).get("Version")!=inspect.SCANNER_VERSION or data.get("ArtifactName")!=expected_artifact:
         raise ValueError("actual Maven scan identity mismatch")
@@ -166,8 +166,10 @@ def scan_maven(scanner, out, name, resolved, private=None):
     save(coordinate_path,coordinates)
     advisories=maven_launcher.audit_resolver(coordinates,out/(name+"-known-advisories"))
     advisory_path=out/(name+"-advisories.json"); save(advisory_path,advisories)
+    if private is not None and stable_sha(report)!=original_sha:
+        raise ValueError("private scanner Maven report changed after advisory query")
     return {"scan":{"status":"findings" if count or advisories["findings"] else "clear",
-                    "reportSha256":file_sha(report),"vulnerabilities":count,
+                    "reportSha256":file_sha(report) if private is None else original_sha,"vulnerabilities":count,
                     "resolverAdvisoryMatches":advisories["findings"]},
             "inventorySha256":file_sha(inventory),"resolverFiles":len(jars),"coordinateCount":len(coordinates),
             "coordinatesSHA256":file_sha(coordinate_path),"advisoriesSHA256":file_sha(advisory_path),"completedAt":stamp()}
@@ -244,20 +246,22 @@ def main(scanner, out, version, private_manifest_sha=None, private_cache=None):
                 with tempfile.TemporaryDirectory(prefix="one-stage-archive-",dir=out) as folder:
                     archive=Path(folder)/"image.tar"
                     subprocess.run(["docker","image","save","--output",str(archive),ref],check=True)
-                    with archive.open("rb") as raw:
-                        proof=bind_archive(raw,first["id"],first["layers"],declared,built=key in targets)
-                    archive_sha, archive_bytes = file_sha(archive), archive.stat().st_size
+                    proof, archive_sha, archive_bytes=bind_saved_archive(
+                        archive,first["id"],first["layers"],declared,built=key in targets)
                     proof.update({"scanArchiveSha256":archive_sha,"scanArchiveBytes":archive_bytes})
                     save(proof_path,proof)
-                    summary=private.image(archive,report,sbom,proof)
-                    if file_sha(archive)!=archive_sha or archive.stat().st_size!=archive_bytes:
+                    summary, exact_sbom_sha=private.image(archive,report,sbom,proof)
+                    if stable_sha(archive)!=archive_sha or archive.stat().st_size!=archive_bytes:
                         raise ValueError("actual scan archive changed")
             if not json.loads(sbom.read_text(encoding="utf-8")).get("components"):
                 raise ValueError("SBOM lacks components")
             if image_info(ref)!=first:
                 raise ValueError("image identity changed while collecting evidence")
+            if private is not None and (stable_sha(report)!=summary["reportSha256"] or stable_sha(sbom)!=exact_sbom_sha):
+                raise ValueError("private scanner report changed after collection")
             return {"ref":ref,"id":first["id"],"orderedDiffIds":first["layers"],"scan":summary,
-                    "sbomSha256":file_sha(sbom),"ociIdentitySha256":file_sha(proof_path),"collectedAt":stamp()}
+                    "sbomSha256":file_sha(sbom) if private is None else exact_sbom_sha,
+                    "ociIdentitySha256":file_sha(proof_path),"collectedAt":stamp()}
         results={}
         source_raw=out/"source.trivy.json"
         results["source"]={"scan":inspect.scan(scanner,"fs",str(tracked),source_raw,stage="tracked-source")

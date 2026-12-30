@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from deploy.private_scanner import command, database_state, mount, parse_manifest, plain, verify_sbom
+from deploy.private_scanner import bind_saved_archive, command, database_state, mount, parse_manifest, plain, verify_sbom
 
 D = "sha256:" + "a" * 64
 C = "sha256:" + "b" * 64
@@ -116,8 +116,9 @@ class PrivateScannerContract(unittest.TestCase):
                 (folder/"original.json").write_text('{"ArtifactName":"/input"}',encoding="utf-8")
                 return 1, None
             with patch("deploy.private_scanner.inspect.run_scanner",side_effect=fake):
-                raw, code, target = obj._scan(source,path,source_scan=True)
+                raw, code, target, original_sha = obj._scan(source,path,source_scan=True)
             self.assertEqual((raw["ArtifactName"],code,target),("/input",1,"/input"))
+            self.assertEqual(original_sha,hashlib.sha256(path.read_bytes()).hexdigest())
             self.assertTrue(path.is_file())
             self.assertEqual(observed[0][-1],"/input")
             for flag in ("--offline-scan","--skip-db-update","--skip-java-db-update","--include-non-failures",
@@ -127,6 +128,57 @@ class PrivateScannerContract(unittest.TestCase):
             self.assertIn("vuln,secret,misconfig",observed[0])
             self.assertIn("/dev/null",observed[0])
             with self.assertRaises(ValueError): obj._scan(source,path,source_scan=True)
+
+    def test_exclusive_regular_input_rejects_link_count(self):
+        import stat
+        from types import SimpleNamespace
+        from deploy.private_scanner import regular
+        regular(SimpleNamespace(st_mode=stat.S_IFREG,st_nlink=1),exclusive=True)
+        with self.assertRaises(ValueError):
+            regular(SimpleNamespace(st_mode=stat.S_IFREG,st_nlink=2),exclusive=True)
+
+    def test_cache_hardlinks_rejected(self):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); spec=receipt(root)
+            try: os.link(root/"db"/"trivy.db",root/"aliased.db")
+            except OSError as error: self.skipTest("test filesystem cannot create a hard link")
+            self.assertEqual((root/"db"/"trivy.db").stat().st_nlink,2)
+            with self.assertRaises(ValueError): database_state(root,spec["databases"],now=NOW)
+
+    def test_archive_bound_and_hashed_from_same_stream(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"image.tar"; raw=b"body-with-extra-trailing-bytes"; path.write_bytes(raw)
+            def binding(stream, *args, **kwargs):
+                self.assertEqual(stream.read(4),b"body")
+                return {"config":C}
+            with patch("deploy.private_scanner.bind",side_effect=binding) as bind:
+                proof,digest,length=bind_saved_archive(path,D,L,{},built=True)
+            self.assertEqual((proof,digest,length),({"config":C},hashlib.sha256(raw).hexdigest(),len(raw)))
+            bind.assert_called_once()
+
+    def test_converter_cannot_rebind_both_changed_raw_files(self):
+        from unittest.mock import patch
+        from deploy.private_scanner import Scanner
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d); cache=out/"cache"; cache.mkdir(); source=out/"input"; source.mkdir()
+            archive=source/"image.tar"; archive.write_bytes(b"test")
+            obj=Scanner.__new__(Scanner);obj.out=out;obj.cache=cache;obj.label="2"*32;obj.runtime={"root":D}
+            path,cdx=out/"raw.json",out/"cdx.json"
+            def fake(args):
+                selected=[x for x in args if x.startswith("type=bind,source=") and x.endswith(",target=/reports")]
+                folder=Path(selected[0].removeprefix("type=bind,source=").removesuffix(",target=/reports"))
+                if "convert" in args:
+                    changed=b'{"ArtifactName":"changed"}'
+                    path.write_bytes(changed);(folder/"original.json").write_bytes(changed)
+                    (folder/"inventory.json").write_bytes(b'{}')
+                    return 0,None
+                (folder/"original.json").write_bytes(b'{"ArtifactName":"/input/image.tar"}')
+                return 0,None
+            with patch("deploy.private_scanner.inspect.run_scanner",side_effect=fake):
+                with self.assertRaisesRegex(ValueError,"raw report changed"):
+                    obj._scan(archive,path,image=True,cdx_path=cdx)
 
 
 if __name__ == "__main__":
