@@ -6,6 +6,14 @@
 python -m deploy.collect_build_stages <已验证的Trivy可执行文件> .local/acceptance/<本次唯一候选目录> vX.Y.Z
 ```
 
+如维护者已有独立审核、仅供本机内部使用的同版本 Trivy OCI 工具和当前官方数据库，可用同一候选收集器的私有容器入口；普通宿主扫描器及公开 CI 入口不变。
+
+```text
+python -m deploy.collect_build_stages .local/<审核后的工具清单>.json .local/acceptance/<本次唯一候选目录> vX.Y.Z --private-scanner-manifest-sha256 <清单SHA256> --private-scanner-cache .local/<本次独立缓存>
+```
+
+维护清单由本机受控材料生成：固定 schemaVersion=1、privateUseOnly=true、reviewReceiptSha256；runtime 必须提供 root、config、有序 orderedDiffIds、binarySha256 和 version；databases 必须提供 db 与 java-db 各自的 schema、updatedAt、nextUpdate、官方 manifest/layer SHA256 与两件实际文件的长度及 SHA256。该清单与缓存不得进入源码或公开附件；既有独立工具审核仍不能代替本仓每个实际阶段的扫描。工具仅使用本次私有可写缓存，不挂载 Docker socket，不联网，固定非 root 用户。各镜像只在受控目录中临时保存一次，同次实际 OCI 归属和扫描输入归属共用该归档；同一原始 JSON 转换 CycloneDX，核对配置、有序层及全部实际包。保留原始告警、归档长度/摘要与扫描前后数据库/工具身份。失败不发布、不改旧报、不留下临时全镜像副本。
+
 该工具从提交归档构建，固定 linux/amd64，拒绝未固定的基础镜像、未列入清单的新构建阶段、缺失的实际导出摘要及不完整的 Maven 输入。八个原始基底、七个配方中的十三个阶段都保留实际的原始全严重级别报告和 CycloneDX；单图导出的构建元数据、镜像配置摘要与有序层关联同一轮构建。API 构建、测试两个阶段各自留存实际 Maven 解析库清单和扫描原件；缓存是超集，不冒充正式类路径。API 与前端的 build，以及 PostgreSQL 的 fetch、compiler，作为显式依赖接入最终镜像；另外从本次实际镜像逐文件比对 API JAR、前端 dist、实际安装的 musl CSS 绑定和 gosu，摘要写入私有收据。比较只创建未启动的检查容器，移除时一并清理该检查容器的匿名卷。对 API 运行镜像中 Spring Boot 实际打包的每个依赖 JAR 另外做逐字节摘要匹配，并保存五个正式组件的本地镜像身份清单交给既有候选隔离验收。保留数据库版本与扫描时间，发布前还要逐项核对 npm 开发依赖、Python 实际解析包、Go 构建输入、许可证、NOTICE、对应源码、各分支 GitHub 活动告警及真实业务验收。
 
 某一步失败时保留已取得的证据，不填写“零告警”。发现已知问题，记录来源、适用版本、处置与复测；输入更改后重新验证受影响的身份与阶段。该工具不发布、不做风险豁免，也不授权把新构建或历史运行当作正式候选。通过独立复核后，只能将本次留存并实际验收的同一镜像制品按正式渠道晋级。
