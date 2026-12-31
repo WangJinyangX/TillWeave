@@ -48,6 +48,24 @@ class CandidateTrialTest(unittest.TestCase):
                        "AWS_SECRET_ACCESS_KEY", "PYTHONPATH"):
             self.assertNotIn(secret, env)
 
+    def test_exact_batch_scenario_uses_same_synthetic_db_and_no_provider_credentials_in_driver(self):
+        trial=self.trial("scenarios")
+        trial.env.update(TW_API_ORIGIN="http://127.0.0.1:49700",TW_TEST_DB="synthetic-id")
+        with patch.object(trial,"compose") as compose:
+            trial.publish("--store-coverage-fixture")
+            payload=json.loads(compose.call_args.kwargs["data"])
+            self.assertEqual(set(payload),{"generate.py","prepare.py","store_coverage_seed.py"})
+            self.assertEqual(payload["store_coverage_seed.py"],(candidate.ROOT/"tests/fixtures/store_coverage_seed.py").read_text(encoding="utf8"))
+        with patch.object(trial,"run") as run:
+            trial.evaluation("store_coverage.py")
+            env=run.call_args.kwargs["env"]
+            self.assertEqual(env["TW_COVERAGE_DB"],"synthetic-id")
+            self.assertEqual(env["TW_COVERAGE_PROVIDER_MODE"],"exact-candidate-live-service")
+            self.assertNotIn("TW_MODEL_KEY_FILE",env)
+            self.assertNotIn("TW_AGENT_TOKEN",env)
+        with self.assertRaises(ValueError):
+            self.trial("matrix").publish("--store-coverage-fixture")
+
     def test_failed_preflight_never_starts_or_cleans(self):
         trial = self.trial("matrix")
         with patch.object(trial, "check", side_effect=ValueError("collision")), patch.object(trial, "compose") as compose:

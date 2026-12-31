@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 
-async function enterSource(page, source='focus') {
+async function enterSource(page, source='focus', login='viewer') {
   await page.goto('/')
-  await page.getByLabel('账号').fill('viewer')
+  await page.getByLabel('账号').fill(login)
   await page.getByLabel('密码').fill(process.env.TW_BROWSER_PASS)
   await page.getByRole('button',{name:'登录'}).click()
   await page.getByRole('button',{name:'甲企业'}).click()
@@ -26,6 +26,9 @@ test('补齐后两店同名商品与跨日退款的调查证据', async ({page})
   const {facts,id,trace} = await (await ready).json()
   expect(trace.status).toBe('complete')
   expect(trace.requests).toBe(4)
+  expect(trace.tools[0]).toEqual({tool:'store_products',position:0})
+  expect(facts['store_products.0.covered'].value).toBe('2/2')
+  expect(trace.refs).toContain('store_products.0.covered')
   const url = '/api/companies/a0000000-0000-0000-0000-000000000001/inquiries/'+id
   const {scope} = await page.evaluate(async path => (await fetch(path)).json(),url)
   for (const [i,store] of scope.locations.entries()) {
@@ -35,7 +38,8 @@ test('补齐后两店同名商品与跨日退款的调查证据', async ({page})
     expect(rice[1].value).toBe(store.code==='A' ? '-200.00' : '200.00')
     expect(trace.refs).toContain(rice[0])
 
-    const link = page.getByRole('button',{name:new RegExp(store.code+' 店.*招牌饭')})
+    const link = page.locator('[data-evidence-key='+JSON.stringify(rice[0])+']')
+    await expect(link).toHaveAccessibleName(new RegExp(store.code+' 店.*招牌饭'))
     await expect(link).toContainText(rice[1].value)
     await link.click()
     const proof = page.locator('.proof')
@@ -174,4 +178,48 @@ test('补齐后调查执行前和请求在途的取消互斥', async ({page}) =>
   control('touch','/tmp/resume')
   await expect(answer).toContainText('已取消调查')
   await expect(answer).toContainText('调查服务调用尝试 1 次')
+})
+
+test('@store-batch 十店有界证据：真实页面核验单店商品和退款的两期版本', async ({page}, testInfo) => {
+  test.setTimeout(90000)
+  await enterSource(page,'batch-complete','coverage_10')
+  const ready = page.waitForResponse(r=>r.url().endsWith('/answer') && r.status()===200)
+  await page.getByRole('button',{name:'解释这次变化'}).click()
+  const {facts,id,trace} = await (await ready).json()
+  expect(trace.status).toBe('complete')
+  expect(trace.tools[0]).toEqual({tool:'store_products',position:0})
+  expect(trace.tools.length).toBeLessThanOrEqual(6)
+  expect(facts['store_products.0.covered'].value).toBe('10/10')
+  await expect(page.locator('[data-evidence-key="store_products.0.covered"]')).toContainText('10/10')
+  const url = '/api/companies/a0000000-0000-0000-0000-000000000001/inquiries/'+id
+  const {scope} = await page.evaluate(async path=>(await fetch(path)).json(),url)
+  expect(scope.locations).toHaveLength(10)
+  for (const [code,kind] of [['S10','line'],['S6','refund']]) {
+    const pos=scope.locations.findIndex(s=>s.code===code)
+    expect(pos).toBeGreaterThanOrEqual(0)
+    await page.getByLabel('查看门店贡献').selectOption(String(pos+1))
+    const store=scope.locations[pos],prefix='store_products.0.s'+(pos+1)+'_'
+    const key=kind==='line' ? Object.keys(facts).find(k=>k.startsWith(prefix+'item_') && facts[k].sku==='RICE') : prefix+'refund'
+    expect(key).toBeTruthy()
+    const link=page.locator('[data-evidence-key='+JSON.stringify(key)+']')
+    await expect(link).toContainText(facts[key].value)
+    await link.click()
+    const proof=page.locator('.proof')
+    await expect(proof).toContainText(store.current.version)
+    await expect(proof).toContainText(store.baseline.version)
+    await expect(proof).not.toContainText(scope.locations[(pos+1)%10].current.version)
+    if (kind==='line' && process.env.TW_STORE_SCREENSHOT==='synthetic')
+      await page.screenshot({path:testInfo.outputPath('synthetic-ten-store-evidence.png'),animations:'disabled'})
+    await proof.getByRole('button',{name:'查看对应明细'}).click()
+    const detail=page.getByRole('dialog').last()
+    if (kind==='line') await expect(detail.locator('.product[aria-pressed=true]')).toContainText('RICE')
+    else {
+      await expect(detail.getByRole('button',{name:'全店退款',exact:true})).toHaveAttribute('aria-pressed','true')
+      await expect(detail.locator('details summary').filter({hasText:'S6-2026-12-08-1'})).toContainText('¥7.19')
+      if (process.env.TW_STORE_SCREENSHOT==='synthetic')
+        await detail.screenshot({path:testInfo.outputPath('synthetic-store-refund-drilldown.png'),animations:'disabled'})
+    }
+    await detail.getByRole('button',{name:'返回调查'}).click()
+    await expect(proof).toBeVisible()
+  }
 })

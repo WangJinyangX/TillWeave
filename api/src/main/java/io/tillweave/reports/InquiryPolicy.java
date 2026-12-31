@@ -19,12 +19,11 @@ final class InquiryPolicy {
         var transactions = new Use(Tool.transactions,0);
         if (stores>1) {
             if (question!=Question.explain && question!=Question.injection) throw new Failure("single_store_required");
-            // Keep aggregate evidence for the full selection. Do not silently sample stores.
+            // A single batch covers every selected store when per-store drill-down cannot fit.
+            if (stores>5) return List.of(new Use(Tool.store_products,0));
             var steps = new ArrayList<Use>();
-            steps.add(breakdown);
-            if (stores+1<=6) {
-                for (int i=1;i<=stores;i++) steps.add(new Use(Tool.breakdown,i));
-            }
+            steps.add(new Use(Tool.store_products,0));
+            for (int i=1;i<=stores;i++) steps.add(new Use(Tool.breakdown,i));
             return steps;
         }
         if (question==Question.recovery) return List.of(new Use(Tool.review,0));
@@ -64,6 +63,7 @@ final class InquiryPolicy {
             else keys.addAll(List.of("review.0.effective","review.0.day","review.0.week"));
             return keys;
         }
+        if (facts.containsKey("store_products.0.covered")) keys.add("store_products.0.covered");
         if (facts.containsKey("breakdown.0.selected")) keys.add("breakdown.0.selected");
         for (var use : tools) {
             if (use.tool()==Tool.breakdown && use.position()>0) {

@@ -4,6 +4,8 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 VERSION text eol=lf
+# The exact source POM scopes the Maven cache on every build platform.
+api/pom.xml text eol=lf
 
 # Keep the shared, digest-verified PostgreSQL recipe and license inputs exact.
 deploy/docker/postgres/Dockerfile text eol=lf
@@ -12,3 +14,11 @@ deploy/docker/postgres/inputs.lock.tsv text eol=lf
 deploy/docker/postgres/expected-selected.go.sum text eol=lf
 deploy/docker/postgres/licenses.sha256 text eol=lf
 deploy/docker/postgres/licenses/* -text
+
+# Keep the exact maintained Agent material and requirement identities stable on Windows and Linux.
+agent/materials-lock.json text eol=lf
+agent/materials.py text eol=lf
+agent/qualify_consumer.py text eol=lf
+agent/requirements.runtime.txt text eol=lf
+agent/requirements.host.txt text eol=lf
+agent/requirements.txt text eol=lf

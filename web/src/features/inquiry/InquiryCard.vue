@@ -24,7 +24,7 @@ const questions:Record<string,string> = {
 const incomplete:Record<string,string> = {
   single_store_required:'请先选择一家门店核对该问题。',
   not_configured:'未配置模型，以下仅展示已核实指标。', cancelled:'已取消调查。', timeout:'调查超时，未完成分析。',
-  gap:'两期暂不可比，已停止归因。', provider:'模型服务异常，未完成分析。',
+  product_gap:'商品分片不齐，已停止商品归因，未调用模型。', gap:'两期暂不可比，已停止归因。', provider:'模型服务异常，未完成分析。',
   invalid_output:'回答未通过证据校验，已隐藏未核实内容。', unavailable:'调查服务暂不可用。'
 }
 const checks:Record<string,string> = {
@@ -34,6 +34,7 @@ const checks:Record<string,string> = {
 }
 const card = shallowRef<Card>()
 const selected = ref('')
+const batchStore = ref('')
 const choices = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -80,15 +81,27 @@ const comparison = computed(() => {
 })
 const links = computed(() => {
   const chosen = card.value?.trace.refs ?? []
-  return Object.keys(facts.value).filter(k => chosen.includes(k) ||
+  return Object.keys(facts.value).filter(k => chosen.includes(k) || k.startsWith('store_products.0.') ||
     ['compare.0.net','compare.0.paid','compare.0.refund','coverage.0.eligible','coverage.0.focus','breakdown.0.selected'].includes(k) ||
     /^coverage\.0\.gap_|^transactions\.0\.(segment_|stock_gap|refund_day_|prior_refund_day_|no_refunds|prior_no_refunds)|^review\.0\./.test(k))
 })
+
+
+const canFilterStores = computed(() => locations.length>5 && !!facts.value["store_products.0.covered"])
+const visibleLinks = computed(() => links.value.filter(key => {
+  if (!canFilterStores.value) return true
+  const match = /^store_products\.0\.s(\d+)_(.+)$/.exec(key)
+  if (!match) return true
+  // Missing slices remain visible in the overview even before a user chooses a store.
+  return batchStore.value ? batchStore.value===match[1] : match[2]==='gap'
+}))
 
 function location(key:string) {
   if (row) return row
   const [tool,position,field] = key.split('.')
   if (Number(position)>0) return locations[Number(position)-1]
+  const batch = tool==='store_products' && /^s(\d+)_/.exec(field)
+  if (batch) return locations[Number(batch[1])-1]
   if (tool==='breakdown' && field.startsWith('store_')) return locations[Number(field.slice(6))-1]
   if (tool==='coverage' && field.startsWith('gap_')) {
     return locations.filter(item=>item.difference===null)[Number(field.slice(4))-1]
@@ -102,6 +115,12 @@ function destination(key:string):EvidenceTarget|undefined {
   const {sku,segment} = facts.value[key]
   if (tool==='review' || tool==='coverage') return
   if (sku) return {row,kind:field==='stock_gap' ? 'inventory' : 'line',sku,range:segment ?? undefined}
+  if (tool==='store_products') {
+    if (field.endsWith('_refund')) return {row,kind:'refund'}
+    if (field.endsWith('_paid') || field.endsWith('_pending')) return {row,kind:'payment'}
+    if (field.endsWith('_gap')) return
+    return {row,kind:'store'}
+  }
   if (field.startsWith('prior_')) return {row,kind:'refund',prior:true}
   if (field.startsWith('refund') || field==='returns' || field==='no_refunds') return {row,kind:'refund'}
   return {row,kind:tool==='compare' || field==='pending' ? 'payment' : 'store'}
@@ -139,7 +158,7 @@ function failed(e:unknown) {
 async function ask(question:string) {
   if (busy.value) return
   busy.value = true
-  error.value = selected.value = notice.value = ''
+  error.value = selected.value = notice.value = batchStore.value = ''
   choices.value = false
   try {
     const {id} = await submit<{id:string}>(endpoint,{trace:report.trace,store:row?.store.id,selection,previous:card.value?.id})
@@ -244,8 +263,16 @@ onUnmounted(() => controller.abort())
         <p v-if="card.nextCheck && !noRefundDates">下一步 · {{ checks[card.nextCheck] }}</p>
       </template>
       <small>点击事实重新核对权限和版本 · {{ report.day }} 对比 {{ report.baselineDay }}</small>
-      <div v-for="key in links" :key="key">
-        <button class="citation" :disabled="busy" :aria-expanded="selected===key" @click="verify(key)">
+      <label v-if="canFilterStores" class="batch-store">查看门店贡献
+        <select v-model="batchStore" :disabled="busy" @change="selected=''">
+          <option value="">总览与缺片</option>
+          <option v-for="(item,index) in locations" :key="item.store.id" :value="String(index+1)">
+            {{ item.store.code }} · {{ item.store.name }}
+          </option>
+        </select>
+      </label>
+      <div v-for="key in visibleLinks" :key="key">
+        <button class="citation" :data-evidence-key="key" :disabled="busy" :aria-expanded="selected===key" @click="verify(key)">
           <span>{{ location(key)?.store.name ?? '合计' }} · {{ facts[key].label }}</span>
           <b>{{ display(key) }}</b>
         </button>
@@ -281,6 +308,8 @@ button { color:#413ebc; background:#efeffd; padding:10px 14px; min-height:44px }
 .answer { border-top:1px solid #e4e7f1; margin-top:14px; padding-top:12px }
 p { margin:10px 0; color:#333952 }
 .notice { color:#934705 }
+.batch-store { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:10px 0 }
+.batch-store select { max-width:100%; min-height:44px }
 .citation { display:flex; justify-content:space-between; gap:12px; width:100%; text-align:left; border-radius:0;
   border-bottom:1px solid #edf0f6; padding:12px 0; font-weight:400; background:white }
 .citation span { text-decoration:underline; min-width:30% }

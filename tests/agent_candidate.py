@@ -17,8 +17,8 @@ from tests.check_candidate import SERVICES, read_manifest
 # Existing cases are fixed; each investigation has <=6 tools and <=7 model requests.
 # No retry. The elapsed bound is separate from the provider's billed usage.
 TOTAL_SECONDS = 3600
-# Fixed original matrix, preparation rounds, transitions and scenarios: <80 inquiries,
-# at most 560 provider requests under the existing per-inquiry server bound.
+# Includes the bounded 5/6/10-store scenario plus one no-model incomplete snapshot.
+# Each inquiry retains the existing six-tool budget and has no automatic retry.
 LOOPBACK = re.compile(r"127\.0\.0\.1:([1-9][0-9]{0,4})")
 
 
@@ -61,7 +61,7 @@ def sql_fixture(name):
     return content
 
 
-# Run ONLY these two tracked synthetic generators from a private temporary folder
+# Run only these allowlisted, tracked synthetic generators from a private temporary folder
 # in the exact running Worker, without replacing any runtime module or image.
 WORKER_FIXTURE = r"""
 import json, os, pathlib, subprocess, sys, tempfile
@@ -73,8 +73,17 @@ with tempfile.TemporaryDirectory(prefix="tw-fixture-") as root:
         (demo / name).write_text(payload[name], encoding="utf-8")
     env = os.environ | {"PYTHONPATH": root + ":/app",
                         "PGPASSWORD": pathlib.Path("/run/secrets/db_worker").read_text().strip()}
-    subprocess.run([sys.executable, "-m", "demo.prepare", *sys.argv[1:]],
-                   cwd="/app", env=env, check=True)
+    if sys.argv[1:] == ["--store-coverage-fixture"]:
+        if set(payload) != {"generate.py", "prepare.py", "store_coverage_seed.py"}:
+            raise ValueError("Unexpected synthetic coverage inputs")
+        (pathlib.Path(root)/"store_coverage_seed.py").write_text(payload["store_coverage_seed.py"],encoding="utf-8")
+        env["TW_COVERAGE_FIXTURE"]="synthetic"
+        command=["store_coverage_seed"]
+    else:
+        if set(payload) != {"generate.py","prepare.py"}:
+            raise ValueError("Unexpected synthetic demo inputs")
+        command=["demo.prepare",*sys.argv[1:]]
+    subprocess.run([sys.executable,"-m",*command],cwd="/app",env=env,check=True)
 """
 
 
@@ -121,12 +130,20 @@ class Trial:
 
     def publish(self, mode, *flags):
         payload = {name:(ROOT/"demo"/name).read_text(encoding="utf-8") for name in ("generate.py", "prepare.py")}
+        if mode == "--store-coverage-fixture":
+            if flags or self.mode != "scenarios":
+                raise ValueError("Coverage fixture is only valid in an isolated scenario trial")
+            payload["store_coverage_seed.py"]=(ROOT/"tests/fixtures/store_coverage_seed.py").read_text(encoding="utf-8")
         self.compose("exec", "-T", "worker", "python", "-c", WORKER_FIXTURE,
                      mode, *flags, data=json.dumps(payload))
 
     def evaluation(self, name, *args):
         env = host_environment(self.env)
         env.update({key: self.env[key] for key in EVALUATION_KEYS})
+        if name=="store_coverage.py":
+            if self.mode!="scenarios" or args:
+                raise ValueError("Unexpected coverage evaluation")
+            env.update(TW_COVERAGE_DB=env["TW_TEST_DB"],TW_COVERAGE_PROVIDER_MODE="exact-candidate-live-service")
         self.run([sys.executable, "agent/evaluation/" + name, *args], env=env)
 
     def execute(self):
@@ -154,6 +171,10 @@ class Trial:
             else:
                 self.publish("review", "--inquiry")
                 self.evaluation("scenarios.py")
+                # Prepare a fresh source in this same guarded candidate DB after the original scenarios.
+                self.psql("store_contributions.sql")
+                self.publish("--store-coverage-fixture")
+                self.evaluation("store_coverage.py")
             if ids != self.identities():
                 raise ValueError("Candidate container identities changed during trial")
         finally:

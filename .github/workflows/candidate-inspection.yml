@@ -66,13 +66,18 @@ jobs:
           python3 deploy/prepare_maven_scan_cache.py "$temp/maven-home" > "$temp/maven-poms.sha256"
           scanner_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
           HOME="$temp/maven-home" XDG_CACHE_HOME="$scanner_cache" python3 deploy/inspect_candidate.py --source-preflight "$temp/trivy" "$temp/tracked"
+      - run: python3 -m agent.materials prepare --github-env
       - name: Build using the existing runtime recipes
         run: |
           set -euo pipefail
           mkdir -p api/target/maven-dependencies
           docker build --progress=plain --build-context mavenrepo=api/target/maven-dependencies -f api/Dockerfile.test api
           for component in api web worker agent; do
-            docker build --platform linux/amd64 \
+            args=()
+            if [[ "$component" == agent ]]; then
+              args+=(--build-context "tw_consumer=$TW_AGENT_NATIVE_CONTEXT" --build-context "tw_public_wheels=$TW_AGENT_WHEEL_CONTEXT")
+            fi
+            docker build --platform linux/amd64 "${args[@]}" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$EXPECTED_SOURCE" \
               --label "org.opencontainers.image.version=$INTENDED_VERSION" \

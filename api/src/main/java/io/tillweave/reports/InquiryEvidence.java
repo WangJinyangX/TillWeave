@@ -14,7 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/companies/{company}/inquiries/{id}/evidence")
 class InquiryEvidence {
-    enum Tool { coverage, compare, breakdown, transactions, review }
+    enum Tool { coverage, compare, breakdown, store_products, transactions, review }
     record Fact(String key, String label, String value, UUID observation, String sku, Investigation.Segment segment) {
         Fact(String key, String label, String value, UUID observation) { this(key,label,value,observation,null,null); }
         Fact(String key, String label, String value) { this(key,label,value,null); }
@@ -22,10 +22,12 @@ class InquiryEvidence {
     record Evidence(UUID inquiry, Tool tool, int position, InquiryFrames.Scope scope, List<Fact> facts) {}
     private final Inquiries inquiries;
     private final Investigation investigation;
+    private final StoreContributions contributions;
     private final Handling handling;
     private final JdbcClient db;
 
-    InquiryEvidence(Inquiries inquiries, Investigation investigation, Handling handling, JdbcClient db) {
+    InquiryEvidence(Inquiries inquiries, Investigation investigation, Handling handling, JdbcClient db, StoreContributions contributions) {
+        this.contributions = contributions;
         this.inquiries = inquiries;
         this.investigation = investigation;
         this.handling = handling;
@@ -92,6 +94,10 @@ class InquiryEvidence {
                         facts.add(new Fact("remaining","其他商品合计变化（元）",other.toPlainString()));
                     }
                 }
+            }
+            case store_products -> {
+                if (position!=0 || rows.size()<2) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                facts.addAll(contributions.read(rows,user.getName()));
             }
             case transactions, review -> {
                 if (focus.size()!=1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

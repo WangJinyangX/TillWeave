@@ -3,14 +3,14 @@ set -eu
 cd "$(dirname "$0")/../db"
 export MSYS_NO_PATHCONV=1
 case "${1:-}" in
-    ""|api|web|worker|agent|agent-scenarios) ;;
+    ""|api|web|web-store-coverage|web-store-negative|worker|agent|agent-scenarios) ;;
     *) echo "Unknown integration suite" >&2; exit 2 ;;
 esac
 source_dir=$(pwd -W 2>/dev/null || pwd)
 db_image=$(cd .. && python -m deploy.prepare_db id)
 if [ "${1:-}" = worker ]; then
     image=$(docker build -q -f ../worker/Dockerfile.test ../worker)
-elif [ "${1:-}" = api ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
+elif [ "${1:-}" = api ] || [ "${1:-}" = web-store-coverage ] || [ "${1:-}" = web-store-negative ] || [ "${1:-}" = web ] || [ "${1:-}" = agent ] || [ "${1:-}" = agent-scenarios ]; then
     version=$(cat ../VERSION)
     case "$version" in *[!0-9.]*) echo 'Invalid application VERSION' >&2; exit 1 ;; esac
     printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -25,6 +25,7 @@ fi
 mode=${1:-}
 requested=$mode
 if [ "$mode" = agent-scenarios ]; then mode=agent; fi
+if [ "$mode" = web-store-coverage ] || [ "$mode" = web-store-negative ]; then mode=web; fi
 if [ "$mode" = agent ]; then
     test "${TW_AGENT_ACCEPTANCE:-}" = synthetic
     test -n "${TW_AGENT_URL:-}"
@@ -93,6 +94,24 @@ if [ "$mode" = web ] || [ "$mode" = api ]; then
             --entrypoint python "$worker" -m daily
     fi
 fi
+store_coverage() {
+    # This function runs at the end of each relevant isolated suite; its temporary grants
+    # and publications must never change the inputs for pre-existing acceptance cases.
+    docker exec "$db" psql -Xq -U postgres -d tillweave -f /db/test/store_contributions.sql
+    docker run --rm --label "$run_label" --network "container:$db" \
+        -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
+        -v "$source_dir/../tests/fixtures/store_coverage_seed.py:/app/store_coverage_seed.py:ro" \
+        -e TW_COVERAGE_FIXTURE=synthetic -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
+        --entrypoint python "$worker" -m store_coverage_seed
+    coverage_scope=all
+    if [ "$requested" = web-store-negative ]; then coverage_scope=negative; fi
+    if [ "$1" = isolated-fixture ] && [ "$coverage_scope" = all ]; then
+        # This is deliberately before the independent API assertions revoke/stale the synthetic inputs.
+        (cd "$source_dir/../web" && node locked-tool/run.mjs test --grep '@store-batch' --output=test-results/store-batch)
+    fi
+    TW_COVERAGE_DB="$db" TW_COVERAGE_LABEL="${run_label#*=}" TW_COVERAGE_PROVIDER_MODE="$1" TW_COVERAGE_TEST_SCOPE="$coverage_scope" \
+        python -u ../agent/evaluation/store_coverage.py
+}
 if [ "$mode" = worker ]; then
     docker run --rm --label "$run_label" --network "container:$db" \
         -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
@@ -124,6 +143,7 @@ if [ "$mode" = web ]; then
         if [ "$requested" = agent-scenarios ]; then
             publish_demo review --inquiry
             python -u ../agent/evaluation/scenarios.py
+            store_coverage existing-live-service
             exit 0
         fi
         python -u ../agent/evaluation/acceptance.py partial
@@ -141,11 +161,23 @@ if [ "$mode" = web ]; then
     TW_TEST_WEB_PORT=$(python -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
     export TW_TEST_WEB_PORT
     cd ../web
-    npm test -- --grep-invert '补齐后|推进复盘|通知接手|@period'
+    if [ "$requested" != web-store-coverage ] && [ "$requested" != web-store-negative ]; then
+        node locked-tool/run.mjs test --grep-invert '补齐后|推进复盘|通知接手|@period|@store-batch'
+    else
+        # The initial browser group normally completes the partial B demo delivery.
+        # Keep the focused path independent while exercising the same real worker.
+        docker run --rm --label "$run_label" --network "container:$db" \
+            -v "$source_dir/../worker:/app/worker:ro" -v "$source_dir/../demo:/app/demo:ro" \
+            -v "$source_dir/../tests/fixtures/complete_demo_supplement.py:/app/complete_demo_supplement.py:ro" \
+            -e TW_COVERAGE_FIXTURE=synthetic -e PGHOST=127.0.0.1 -e PGDATABASE=tillweave -e PGUSER=tw_worker \
+            --entrypoint python "$worker" -m complete_demo_supplement
+    fi
     docker exec "$db" psql -X -U tw_api -f /db/test/assortment.sql
     publish_demo complete --inquiry
     # Actual API and Agent share only an ephemeral test token. Only the provider transport is replaced.
-    test_agent=$(docker build -q "$source_dir/../agent")
+    agent_native=$(cd .. && python -m agent.materials path native)
+    agent_wheels=$(cd .. && python -m agent.materials path pure)
+    test_agent=$(docker build -q --build-context "tw_consumer=$agent_native" --build-context "tw_public_wheels=$agent_wheels" "$source_dir/../agent")
     TW_AGENT_TOKEN=$(openssl rand -hex 32)
     export TW_AGENT_TOKEN
     stub=$(docker run --rm --label "$run_label" -d --network "container:$db" -e TW_AGENT_TOKEN \
@@ -157,12 +189,17 @@ if [ "$mode" = web ]; then
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
         --entrypoint java "$image" -jar "$api_jar")
     unset TW_AGENT_TOKEN
-    TW_TEST_AGENT=$stub npm test -- --grep '补齐后|@period' --output=test-results/complete
+    if [ "$requested" = web-store-coverage ] || [ "$requested" = web-store-negative ]; then
+        store_coverage isolated-fixture
+        exit 0
+    fi
+    TW_TEST_AGENT=$stub node locked-tool/run.mjs test --grep '补齐后|@period' --output=test-results/complete
     publish_demo complete --notices
     docker exec "$db" psql -X -U postgres -f /db/test/notices.sql
-    npm test -- --grep 通知接手 --output=test-results/notices
+    node locked-tool/run.mjs test --grep 通知接手 --output=test-results/notices
     publish_demo next --notices
-    npm test -- --grep '推进复盘次日' --output=test-results/next
+    node locked-tool/run.mjs test --grep '推进复盘次日' --output=test-results/next
     publish_demo review --notices
-    npm test -- --grep '推进复盘下周' --output=test-results/review
+    node locked-tool/run.mjs test --grep '推进复盘下周' --output=test-results/review
+    store_coverage isolated-fixture
 fi

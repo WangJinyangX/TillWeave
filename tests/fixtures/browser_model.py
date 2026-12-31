@@ -25,6 +25,12 @@ def respond(payload):
         # Return a plausible but insufficient citation for the unfocused counterexample.
         if request["question"].startswith("缺货前就开始掉了吗") and "coverage.0.focus" not in request["evidence"]:
             refs = ["compare.0.net"]
+        if "store_products.0.covered" in refs:
+            # The fixture returns representative citations under the real 32-reference limit;
+            # Java and the UI retain the independently verified evidence for every selected store.
+            must = request["question"].partition("最终回答必须引用 ")[2].split("、")
+            chosen = [r for r in must if r in refs]
+            refs = (chosen + [r for r in refs if r not in chosen])[:32]
         check = "stock_log" if request["question"].startswith("全是缺货") else "orders"
         verdict = {"check": check, "refs": refs}
         return {"type": "message", "content": [{"type": "output_text", "text": json.dumps(verdict)}]}

@@ -78,6 +78,22 @@ class ServiceTest(unittest.IsolatedAsyncioTestCase):
             tool = next(t for t in self.sent["tools"] if t["name"] == "breakdown")
             self.assertEqual(tool["parameters"]["properties"]["position"]["enum"], [1])
 
+    async def test_batch_scope_and_six_call_budget(self):
+        for stores in (6, 10):
+            with patch.dict(STEP, {"stores": stores, "required": [{"tool":"store_products","position":0}]}):
+                call = CALL | {"name":"store_products"}
+                self.assertEqual((await self.request(call, [])).json()["position"], 0)
+                tool = next(t for t in self.sent["tools"] if t["name"] == "store_products")
+                self.assertEqual(tool["parameters"]["properties"]["position"]["enum"], [0])
+                self.assertEqual((await self.request(call | {"arguments":'{"position":1}'}, [])).status_code, 502)
+                rows = [{"tool":"store_products","position":0,"call":"batch",
+                         "facts":{"store_products.0.covered":f"{stores}/{stores}"}}]
+                result = await self.request(message("store_products.0.covered"), rows)
+                self.assertEqual(result.json()["refs"], ["store_products.0.covered"])
+                rows += [HISTORY[0] | {"call":f"c{i}"} for i in range(5)]
+                self.assertEqual((await self.request(call, rows)).status_code, 502)
+                self.assertEqual(self.sent["tool_choice"], "none")
+
     async def test_untrusted_output(self):
         for output, history in [(message("compare.0.net"), []), (message("unknown"), HISTORY),
                                 (CALL | {"name": "transactions"}, []), (CALL | {"name": "export"}, []), (CALL | {"arguments": '{"position":2}'}, []),
