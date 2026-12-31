@@ -36,9 +36,105 @@ CHUNK = 32 * 1024 * 1024
 ROWS = (({'filename': 'pydantic_core-2.50.5+jy10.1-source-notices.zip', 'size': 111085004, 'sha256': 'be09264a557053e81cbd886d079709dd61cc2c2ab5459ea03d14e8a99c3f8ced'}, 974932540), ({'filename': 'pydantic_core-2.50.5+jy10.1-cp313-cp313-musllinux_1_2_x86_64.whl', 'size': 2377340, 'sha256': '900b7c6f3b59766fd2c9920c386d26d93eac8c23815515693c52f9007bac7988'}, 974991913))
 
 
+PHASE = "startup"
+SAFE_PHASES = frozenset(("startup","material-lock","path-context","verify-build","native-context",
+    "native-repo-metadata","native-tag-metadata","native-release-metadata","native-source","native-wheel",
+    "pure-context","pure-wheel","github-env"))
+SAFE_REQUIRE_CATEGORIES = frozenset((
+    'agent-companion-drift',
+    'agent-companion-members',
+    'agent-companion-ordinary-member',
+    'agent-companion-sha',
+    'agent-companion-size',
+    'agent-companion-wheel-binding',
+    'agent-context-kind',
+    'agent-context-path',
+    'agent-exact-context-roster',
+    'agent-exact-runtime-notice-roster',
+    'agent-maintained-notice-path',
+    'agent-material-typed-drift',
+    'agent-material-typed-file',
+    'agent-material-typed-size',
+    'agent-materials-lock-schema',
+    'agent-materials-lock-sha',
+    'agent-native-graft-sbom',
+    'agent-native-lock-binding',
+    'agent-native-overwrite',
+    'agent-native-staging-roster',
+    'agent-notice-attribution',
+    'agent-notice-body-count',
+    'agent-notice-roles',
+    'agent-notice-sha',
+    'agent-notice-size',
+    'agent-public-wheel-hash',
+    'agent-public-wheel-http-identity',
+    'agent-public-wheel-short',
+    'agent-pure-overwrite',
+    'agent-pure-staging-roster',
+    'agent-pure-wheel-count',
+    'agent-pure-wheel-identity',
+    'agent-runtime-extra-notice',
+    'agent-runtime-notice-tree-closure',
+    'maintained-asset-etag',
+    'maintained-asset-id',
+    'maintained-asset-identity',
+    'maintained-asset-length',
+    'maintained-asset-redirect',
+    'maintained-asset-roster',
+    'maintained-content-range',
+    'maintained-metadata-duplicate-key',
+    'maintained-metadata-http',
+    'maintained-metadata-size',
+    'maintained-public-repository',
+    'maintained-range-overflow',
+    'maintained-range-resume-identity',
+    'maintained-release-identity',
+    'maintained-tag-identity',
+    'maintained-transport-interrupted',
+    'maintained-transport-path',
+    'maintained-transport-sha',
+))
+HTTP_CATEGORY = re.compile(r"(maintained-(?:metadata|asset)-http|agent-public-wheel-http)-([1-5][0-9]{2})")
+
+
+class MaterialVerificationError(ValueError):
+    """Only internal, bounded diagnostic categories; no external exception text."""
+
+
 def require(ok, category):
     if not ok:
-        raise ValueError(category)
+        raise MaterialVerificationError(category)
+
+
+def mark_phase(phase):
+    global PHASE
+    PHASE = phase if phase in SAFE_PHASES else "startup"
+
+
+def failure_diagnostic(exc, phase):
+    result={"phase":phase if phase in SAFE_PHASES else "unknown","category":"unknown-validation-error"}
+    if isinstance(exc, MaterialVerificationError) and len(exc.args)==1 and type(exc.args[0]) is str:
+        category=exc.args[0]
+        match=HTTP_CATEGORY.fullmatch(category)
+        if match:
+            result.update(category=match[1],httpStatus=int(match[2]))
+        elif category in SAFE_REQUIRE_CATEGORIES:
+            result["category"]=category
+    elif isinstance(exc, urllib.error.HTTPError):
+        result["category"]="http-error"
+        if type(exc.code) is int and 100<=exc.code<=599:result["httpStatus"]=exc.code
+    elif isinstance(exc, urllib.error.URLError):
+        result["category"]="network-timeout" if isinstance(exc.reason,TimeoutError) else "network-error"
+    elif isinstance(exc, TimeoutError):result["category"]="timeout"
+    elif isinstance(exc, http.client.IncompleteRead):result["category"]="incomplete-read"
+    elif isinstance(exc, http.client.HTTPException):result["category"]="http-protocol-error"
+    elif isinstance(exc, PermissionError):result["category"]="permission-error"
+    elif isinstance(exc, FileNotFoundError):result["category"]="file-not-found"
+    elif isinstance(exc, OSError):result["category"]="os-error"
+    elif isinstance(exc, json.JSONDecodeError):result["category"]="json-error"
+    elif isinstance(exc, zipfile.BadZipFile):result["category"]="zip-error"
+    elif isinstance(exc, (ValueError,TypeError,KeyError,AttributeError)):result["category"]="validation-error"
+    return result
 
 
 def public_url(row):
@@ -96,7 +192,7 @@ def metadata(opener, suffix):
                                         "X-GitHub-Api-Version": "2022-11-28",
                                         "User-Agent": "TillWeave-maintained-dependency",
                                         "Cache-Control": "no-cache"}) as rsp:
-        require(rsp.code == 200, "maintained-metadata-http")
+        require(rsp.code == 200, f"maintained-metadata-http-{rsp.code}")
         body = rsp.read(512 * 1024 + 1)
         require(len(body) <= 512 * 1024, "maintained-metadata-size")
         return json.loads(body, object_pairs_hook=no_duplicates)
@@ -256,6 +352,7 @@ def exact_context(path, rows, *, check_files=True):
 
 
 def prepare_native(root=ROOT, selected=None, opener=None):
+    mark_phase("native-context")
     target = context_path("native", root, selected)
     rows = [row for row, _ in ROWS]
     if selected is not None or os.environ.get(NATIVE_ENV) or target.exists():
@@ -266,11 +363,15 @@ def prepare_native(root=ROOT, selected=None, opener=None):
     ensure_dir(staging)
     require({p.name for p in staging.iterdir()} <= {r["filename"] for r in rows}, "agent-native-staging-roster")
     opener = opener or urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    mark_phase("native-repo-metadata")
     match_repo(metadata(opener, ""))
+    mark_phase("native-tag-metadata")
     match_tag(metadata(opener, "/git/ref/tags/" + TAG))
+    mark_phase("native-release-metadata")
     match_release(metadata(opener, "/releases/tags/" + TAG))
     # Source companion must be complete before the wheel is downloaded or admitted.
-    for row in rows:
+    for index,row in enumerate(rows):
+        mark_phase("native-source" if index==0 else "native-wheel")
         q = staging / row["filename"]
         if q.exists():
             identity(q, row)
@@ -288,7 +389,8 @@ def prepare_native(root=ROOT, selected=None, opener=None):
 
 def download_pure(opener, row, target):
     with request(opener, row["url"], {"User-Agent": "TillWeave-maintained-dependency", "Accept-Encoding": "identity"}) as rsp:
-        require(rsp.code == 200 and rsp.geturl() == row["url"]
+        require(rsp.code == 200, f"agent-public-wheel-http-{rsp.code}")
+        require(rsp.geturl() == row["url"]
                 and rsp.headers.get("Content-Encoding") in (None, "identity")
                 and rsp.headers.get("Content-Length") == str(row["size"]), "agent-public-wheel-http-identity")
         total = 0
@@ -307,6 +409,7 @@ def download_pure(opener, row, target):
 
 
 def prepare_pure(lock, root=ROOT, selected=None, opener=None):
+    mark_phase("pure-context")
     target = context_path("pure", root, selected)
     rows = lock["pureWheelOfficialRoster"]
     if selected is not None or os.environ.get(PURE_ENV) or target.exists():
@@ -318,6 +421,7 @@ def prepare_pure(lock, root=ROOT, selected=None, opener=None):
     require({p.name for p in staging.iterdir()} <= {r["filename"] for r in rows}, "agent-pure-staging-roster")
     opener = opener or urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     for row in rows:
+        mark_phase("pure-wheel")
         q = staging / row["filename"]
         if q.exists():
             identity(q, row)
@@ -464,14 +568,18 @@ def main():
     q=sub.add_parser("path");q.add_argument("kind",choices=("native","pure"))
     v=sub.add_parser("verify-build");v.add_argument("--native",type=Path,required=True);v.add_argument("--pure",type=Path,required=True);v.add_argument("--notices",type=Path,required=True)
     args=parser.parse_args()
+    mark_phase("material-lock")
     lock=locked_manifest()
     if args.command=="path":
+        mark_phase("path-context")
         rows=[r for r,_ in ROWS] if args.kind=="native" else lock["pureWheelOfficialRoster"]
         print(exact_context(context_path(args.kind),rows));return
     if args.command=="verify-build":
+        mark_phase("verify-build")
         print(json.dumps(verify_build(args.native,args.pure,args.notices,lock=lock),sort_keys=True));return
     a=prepare_native();b=prepare_pure(lock)
     if args.github_env:
+        mark_phase("github-env")
         with open(os.environ["GITHUB_ENV"],"a",encoding="utf8") as f:
             f.write(f"{NATIVE_ENV}={a}\n{PURE_ENV}={b}\n")
     print(json.dumps({NATIVE_ENV:str(a),PURE_ENV:str(b)},sort_keys=True))
@@ -480,6 +588,7 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except (OSError,ValueError,TypeError,KeyError,AttributeError,http.client.HTTPException,zipfile.BadZipFile):
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,http.client.HTTPException,zipfile.BadZipFile) as exc:
         print("Maintained Agent material verification failed; no fallback is permitted.", file=sys.stderr)
+        print(json.dumps(failure_diagnostic(exc,PHASE),sort_keys=True),file=sys.stderr)
         sys.exit(1)

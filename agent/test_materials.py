@@ -88,5 +88,25 @@ class MaintainedAgentMaterialsTest(unittest.TestCase):
             opener.open.assert_not_called()
 
 
+    def test_safe_failure_diagnostic_retains_only_fixed_phase_category_status(self):
+        import urllib.error
+        secret="https://example.invalid/private?token=NEVER_EMIT"
+        cases=[
+            (m.MaterialVerificationError("maintained-metadata-http-429"),"native-release-metadata",{"phase":"native-release-metadata","category":"maintained-metadata-http","httpStatus":429}),
+            (m.MaterialVerificationError("maintained-asset-sha"),"native-source",{"phase":"native-source","category":"unknown-validation-error"}),
+            (m.MaterialVerificationError("maintained-transport-sha"),"native-source",{"phase":"native-source","category":"maintained-transport-sha"}),
+            (ValueError(secret),secret,{"phase":"unknown","category":"validation-error"}),
+            (m.MaterialVerificationError(secret),"pure-wheel",{"phase":"pure-wheel","category":"unknown-validation-error"}),
+            (urllib.error.URLError(secret),"native-source",{"phase":"native-source","category":"network-error"}),
+            (urllib.error.HTTPError(secret,403,secret,{},None),"native-source",{"phase":"native-source","category":"http-error","httpStatus":403}),
+            (PermissionError(secret),"github-env",{"phase":"github-env","category":"permission-error"}),
+        ]
+        for exc,phase,expected in cases:
+            actual=m.failure_diagnostic(exc,phase)
+            self.assertEqual(actual,expected)
+            self.assertNotIn(secret,json.dumps(actual))
+
+
+
 if __name__=="__main__":
     unittest.main()

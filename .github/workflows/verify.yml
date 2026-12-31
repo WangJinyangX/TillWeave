@@ -54,6 +54,7 @@ jobs:
           key: maven-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('api/pom.xml', 'api/Dockerfile.test') }}
       - uses: ./.github/actions/prepare-database
       - run: python3 -m agent.materials prepare --github-env
+      - run: python -m pip install --no-index --find-links "$TW_AGENT_WHEEL_CONTEXT" --require-hashes -r agent/requirements.host.txt
       - run: sh tests/integration.sh web
       - name: Seal actual hosted tool originals, including available evidence on failure
         if: ${{ always() }}
