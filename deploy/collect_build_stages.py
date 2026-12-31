@@ -21,6 +21,7 @@ from deploy.oci_stage import streamed as verified_archive
 from deploy.private_scanner import Scanner as PrivateScanner, bind_saved_archive, sha as stable_sha
 from deploy.stage_edges import verify_copies
 from deploy import maven_launcher, web_tool_closure
+from agent import materials as agent_materials
 
 RECIPES = {
     "api": ("api", "Dockerfile", ("build", None)),
@@ -55,7 +56,7 @@ def stamp():
     return datetime.now(timezone.utc).isoformat()
 
 
-def plan(root, source, version, seed):
+def plan(root, source, version, seed, agent_native, agent_pure):
     if not SHA.fullmatch(source) or not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', version):
         raise ValueError("invalid candidate identity")
     targets, bases = {}, {}
@@ -88,6 +89,9 @@ def plan(root, source, version, seed):
                 target["contexts"] = edges[key]
             if component == "api-test":
                 target["contexts"] = {"mavenrepo":str(seed.resolve())}
+            if component == "agent":
+                target["contexts"] = {"tw_consumer":str(agent_native.resolve()),
+                                      "tw_public_wheels":str(agent_pure.resolve())}
             targets[key] = {"target":target,"recipe":f"{context}/{file}",
                             "recipeSha256":file_sha(recipe),"base":base}
     return targets, bases
@@ -175,6 +179,94 @@ def scan_maven(scanner, out, name, resolved, private=None):
             "coordinatesSHA256":file_sha(coordinate_path),"advisoriesSHA256":file_sha(advisory_path),"completedAt":stamp()}
 
 
+def agent_material_inputs(root):
+    lock=agent_materials.locked_manifest()
+    native=agent_materials.context_path("native",root)
+    pure=agent_materials.context_path("pure",root)
+    rows=[r for r,_ in agent_materials.ROWS]
+    agent_materials.exact_context(native,rows,check_files=False)
+    agent_materials.identity(native/rows[1]["filename"],rows[1])
+    agent_materials.exact_context(pure,lock["pureWheelOfficialRoster"])
+    expected=agent_materials.notice_roster(agent_materials.companion_notices(native/rows[0]["filename"],lock))
+    if len(expected)!=68:
+        raise ValueError("Agent maintained notice roster")
+    proof={"schema":"tillweave-agent-maintained-source-input-v1",
+           "materialLockSha256":agent_materials.LOCK_SHA256,
+           "nativeMaterials":rows,
+           "pureOfficialWheels":lock["pureWheelOfficialRoster"],
+           "expectedNoticeRoster":expected,
+           "promotionAllowed":False}
+    return native,pure,proof
+
+
+def agent_physical(out,tracked,image_id,ordered_layers,expected):
+    if not inspect.DIGEST.fullmatch(image_id):
+        raise ValueError("Agent actual image ID")
+    notice_dir=out/"agent-maintained-notices"
+    evidence_dir=out/"agent-maintained-build-proof"
+    docker_cp(image_id,"/usr/share/licenses/tillweave/maintained-pydantic-core",notice_dir)
+    agent_materials.verify_notice_tree(notice_dir,expected["expectedNoticeRoster"])
+    docker_cp(image_id,"/opt/tillweave-build-proof",evidence_dir)
+    names={"materials.py","materials-lock.json","qualify_consumer.py","maintained-notices.json","consumer.json"}
+    if {p.name for p in evidence_dir.iterdir()}!=names:
+        raise ValueError("Agent unexpected build proof files")
+    for n in sorted(names):
+        agent_materials.ordinary(evidence_dir/n)
+    for n in ("materials.py","materials-lock.json","qualify_consumer.py"):
+        original=tracked/"agent"/n
+        agent_materials.identity(evidence_dir/n,{"size":original.stat().st_size,"sha256":file_sha(original)})
+    proof_bytes={n:agent_materials.same_fd_bytes(evidence_dir/n,256*1024) for n in names}
+    proof_sha={n:hashlib.sha256(b).hexdigest() for n,b in proof_bytes.items()}
+    notice=json.loads(proof_bytes["maintained-notices.json"],object_pairs_hook=agent_materials.no_duplicates)
+    consumer=json.loads(proof_bytes["consumer.json"],object_pairs_hook=agent_materials.no_duplicates)
+    source,wheel=expected["nativeMaterials"]
+    expected_notice={"schema":"tillweave-agent-maintained-build-notice-observation-v1",
+                     "materialLockSha256":expected["materialLockSha256"],
+                     "sourceCompanionSha256":source["sha256"],"wheelSha256":wheel["sha256"],
+                     "actualNoticeRoles":157,"actualNoticeBodyFiles":59,"actualNoticeFileCount":68,
+                     "actualNoticeRoster":expected["expectedNoticeRoster"],"actualPureWheelCount":15,
+                     "promotionAllowed":False}
+    if notice!=expected_notice:
+        raise ValueError("Agent actual build notice proof does not match prepared companion")
+    versions={r["name"]:r["version"] for r in expected["pureOfficialWheels"]}
+    versions["pydantic-core"]="2.50.5+jy10.1"
+    edges=consumer.get("actualActiveDependencyEdges")
+    if (consumer.get("schema")!="tillweave-maintained-native-build-consumer-actual-v1"
+        or consumer.get("platform")!="cp313-cp313-musllinux_1_2_x86_64"
+        or not consumer.get("actualAlpineRelease","").startswith("3.25.")
+        or consumer.get("actualDistributionVersions")!=versions
+        or type(edges) is not list or len(edges)!=22
+        or len({(e["from"],e["to"],e["specifier"],e["marker"]) for e in edges})!=22
+        or not all(e["from"] in versions and e["to"] in versions for e in edges)
+        or consumer.get("actualMaintainedWheel")!={"bytes":wheel["size"],"sha256":wheel["sha256"]}
+        or consumer.get("actualDirectWheelURIForm") not in ("literal-plus","percent-encoded-plus")
+        or consumer.get("actualWheelPayloadRegularFilesVerified")!=11
+        or consumer.get("actualMinimalNativeValidation") is not True
+        or consumer.get("actualProjectTestsStillRequired") is not True
+        or consumer.get("actualFullStageScanStillRequired") is not True):
+        raise ValueError("Agent actual installed graph/ABI proof")
+    native_members={
+        "pydantic_core/_pydantic_core.cpython-313-x86_64-linux-musl.so":{"bytes":5419225,"sha256":"ad0b0c92cb1cab5a16967ef42a07b93337ef769890c9bdc2c90ecf6c171f6e5e"},
+        "pydantic_core.libs/libgcc_s-5ea51dd8.so.1":{"bytes":181737,"sha256":"e8cafa985a8a31eab3f00569bfe3dbd52b4d02127e4f04792e8f80d6d98117aa"}}
+    if consumer.get("actualNativeMembers")!=native_members:
+        raise ValueError("Agent actual build native identity")
+    for folder in ("pydantic_core","pydantic_core.libs"):
+        dst=out/("agent-native-"+folder)
+        docker_cp(image_id,"/usr/local/lib/python3.13/site-packages/"+folder,dst)
+        for filename,row in native_members.items():
+            if filename.split("/")[0]==folder:
+                agent_materials.identity(dst/filename.split("/")[1],{"size":row["bytes"],"sha256":row["sha256"]})
+    image_after=image_info(image_id)
+    if image_after["id"]!=image_id or image_after["layers"]!=ordered_layers:
+        raise ValueError("Agent final physical identity changed")
+    return {"schema":"tillweave-agent-maintained-final-physical-v1","imageId":image_id,
+            "orderedDiffIds":ordered_layers,"sourceCompanionSha256":source["sha256"],
+            "wheelSha256":wheel["sha256"],"actualNoticeRoster":expected["expectedNoticeRoster"],
+            "buildProofSHA256":proof_sha,
+            "actualNativeMembers":native_members,"actualBuildConsumerProof":consumer,
+            "promotionAllowed":False,"applicationTestsAndFullScanStillSeparate":True}
+
+
 def main(scanner, out, version, private_manifest_sha=None, private_cache=None):
     root=Path(capture(["git","rev-parse","--show-toplevel"]).decode().strip()).resolve()
     out=out.resolve()
@@ -193,7 +285,8 @@ def main(scanner, out, version, private_manifest_sha=None, private_cache=None):
     seed=root/"api/target/maven-dependencies"
     if not seed.is_dir() or not next(seed.rglob("*.jar"),None) or not next(seed.rglob("*.pom"),None):
         raise ValueError("seed the repository's normal standard-CI Maven cache first")
-    targets,bases=plan(root,source,version,seed)
+    agent_native,agent_pure,agent_input=agent_material_inputs(root)
+    targets,bases=plan(root,source,version,seed,agent_native,agent_pure)
     out.mkdir(parents=True)
     stamp0=stamp()
     files=out/"source.tar"
@@ -207,10 +300,15 @@ def main(scanner, out, version, private_manifest_sha=None, private_cache=None):
     seed_input = sealed_seed(seed,sealed,file_sha(tracked/'api/pom.xml'))
     seed_manifest = out/"maven-input.json"
     save(seed_manifest, seed_input)
-    targets,bases=plan(tracked,source,version,sealed)
+    agent_input_manifest=out/"agent-maintained-input.json"
+    save(agent_input_manifest,agent_input)
+    if file_sha(tracked/"agent/materials-lock.json")!=agent_input["materialLockSha256"]:
+        raise ValueError("Agent tracked material manifest identity")
+    targets,bases=plan(tracked,source,version,sealed,agent_native,agent_pure)
     save(out/"input.json",{"source":source,"version":version,"platform":"linux/amd64",
         "startedAt":stamp0,"sourceArchiveSha256":file_sha(files),"mavenInputSha256":file_sha(seed_manifest),
-        "mavenInputFiles":len(seed_input),"targets":targets,"bases":bases})
+        "mavenInputFiles":len(seed_input),"agentMaintainedInputSHA256":file_sha(agent_input_manifest),
+        "targets":targets,"bases":bases})
     private = None
     if private_manifest_sha is not None or private_cache is not None:
         if private_manifest_sha is None or private_cache is None:
@@ -283,6 +381,13 @@ def main(scanner, out, version, private_manifest_sha=None, private_cache=None):
                 raise ValueError(f"missing BuildKit output metadata: {key}")
             results[key]=scan_image(key,definition["target"]["tags"][0],built[key])
             save(out/(key+".receipt.json"),results[key])
+        # Independently verify the exact maintained inputs again and bind the copied
+        # actual Agent notice and native files to this same final image.
+        _,_,agent_after=agent_material_inputs(root)
+        if agent_after!=agent_input:
+            raise ValueError("Agent maintained input identity changed")
+        agent_receipt=out/"agent-maintained-physical.json"
+        save(agent_receipt,agent_physical(out,tracked,results["agent"]["id"],results["agent"]["orderedDiffIds"],agent_input))
         # Same official distribution in both stages; inspect each actual stage, not its recipe label.
         launcher_spec=json.loads((tracked/"deploy/maven-launcher-3.10.3.json").read_bytes())
         launcher_stages={}
@@ -332,6 +437,7 @@ def main(scanner, out, version, private_manifest_sha=None, private_cache=None):
              "runtimeIdentitiesSha256":file_sha(out/"runtime-identities.json"),
              "packagedLibrariesSha256":file_sha(out/"packaged-runtime-libs.json"),
              "copiedBuildEdgesSha256":file_sha(out/"copied-build-edges.json"),
+             "agentMaintainedPhysicalSHA256":file_sha(agent_receipt),
              "results":results,"promotionAllowed":False,"licenseAndSourceReviewRequired":True,**private_identity})
         return int(any(entry["scan"]["status"]!="clear" for entry in results.values()))
     finally:

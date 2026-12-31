@@ -6,7 +6,11 @@ services:
     secrets: [agent_token]
 
   agent:
-    build: ./agent
+    build:
+      context: ./agent
+      additional_contexts:
+        tw_consumer: ${TW_AGENT_NATIVE_CONTEXT:-./.local/release/maintained-agent-900b7c6f/native}
+        tw_public_wheels: ${TW_AGENT_WHEEL_CONTEXT:-./.local/release/maintained-agent-900b7c6f/pure}
     environment:
       TW_AGENT_TOKEN_FILE: /run/secrets/agent_token
       OPENAI_API_KEY_FILE: /run/secrets/model_key

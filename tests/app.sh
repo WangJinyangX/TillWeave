@@ -14,6 +14,9 @@ export TW_DB_ADMIN TW_DB_MIGRATE TW_DB_API TW_DB_WORKER TW_AGENT_TOKEN TW_MODEL_
 if [ -z "${TW_CANDIDATE_MANIFEST:-}" ]; then
     TW_DB_VERIFIED_REF=$(python -m deploy.prepare_db ref)
     export TW_DB_VERIFIED_REF
+    TW_AGENT_NATIVE_CONTEXT=$(python -m agent.materials path native)
+    TW_AGENT_WHEEL_CONTEXT=$(python -m agent.materials path pure)
+    export TW_AGENT_NATIVE_CONTEXT TW_AGENT_WHEEL_CONTEXT
 fi
 compose() {
     if [ -n "${TW_CANDIDATE_MANIFEST:-}" ]; then

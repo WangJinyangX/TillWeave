@@ -97,9 +97,13 @@ docker compose -f compose.yaml run --rm --no-deps --pull never api --init-platfo
 
 ```sh
 unset TW_DB_VERIFIED_REF
-docker compose -f compose.yaml -f deploy/compose/agent.yaml build &&
+python -m agent.materials prepare &&
+  docker compose -f compose.yaml -f deploy/compose/agent.yaml build &&
   docker compose -f compose.yaml -f deploy/compose/agent.yaml up -d --no-build --pull never --wait
 ```
+
+源码构建先验证已发布的维护依赖对应源码/NOTICE与 wheel、原 15 个纯 Python wheel，不在构建中使用新的依赖解析或非官方镜像。已发布镜像仅拉取的流程不需执行此准备步骤。
+
 
 如果已经按上面的预构建方式启动基础应用，下载相同发行版本的 `compose.agent.release.yml`，与同一 `SHA256SUMS` 校验，然后只拉取调查服务镜像并启动同版组合，不重建已取得的应用或数据库：
 

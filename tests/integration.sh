@@ -175,7 +175,9 @@ if [ "$mode" = web ]; then
     docker exec "$db" psql -X -U tw_api -f /db/test/assortment.sql
     publish_demo complete --inquiry
     # Actual API and Agent share only an ephemeral test token. Only the provider transport is replaced.
-    test_agent=$(docker build -q "$source_dir/../agent")
+    agent_native=$(cd .. && python -m agent.materials path native)
+    agent_wheels=$(cd .. && python -m agent.materials path pure)
+    test_agent=$(docker build -q --build-context "tw_consumer=$agent_native" --build-context "tw_public_wheels=$agent_wheels" "$source_dir/../agent")
     TW_AGENT_TOKEN=$(openssl rand -hex 32)
     export TW_AGENT_TOKEN
     stub=$(docker run --rm --label "$run_label" -d --network "container:$db" -e TW_AGENT_TOKEN \

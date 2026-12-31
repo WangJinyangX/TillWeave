@@ -1,0 +1,179 @@
+{
+  "hostRequirementsSha256": "cf747f1e1a901ccd9b9b25779e5c559d49e66b5ba67214fe0b4ea69b7a5b299e",
+  "metadataReuseOnly": {
+    "priorActual15WheelMaterialReceiptSha256": "e0e0743611d07c9113dd1939a1311ed415640074bd543e4d4bdaefa5ac557c2f",
+    "sameOwnerOfficialKnown11WheelMetadataSha256": "1a17cc5678a5010f3936508c6cb02cdcabd8c4d99860596c3fcae8507e1f726f"
+  },
+  "nativeAssets": {
+    "assetsInRequiredPreparationOrder": [
+      {
+        "assetID": 974932540,
+        "bytes": 111085004,
+        "name": "pydantic_core-2.50.5+jy10.1-source-notices.zip",
+        "role": "source",
+        "sha256": "be09264a557053e81cbd886d079709dd61cc2c2ab5459ea03d14e8a99c3f8ced",
+        "url": "https://github.com/WangJinyangX/ManuLattice/releases/download/native-pydantic-core-2.50.5-jy10.1/pydantic_core-2.50.5%2Bjy10.1-source-notices.zip"
+      },
+      {
+        "assetID": 974991913,
+        "bytes": 2377340,
+        "name": "pydantic_core-2.50.5+jy10.1-cp313-cp313-musllinux_1_2_x86_64.whl",
+        "role": "wheel",
+        "sha256": "900b7c6f3b59766fd2c9920c386d26d93eac8c23815515693c52f9007bac7988",
+        "url": "https://github.com/WangJinyangX/ManuLattice/releases/download/native-pydantic-core-2.50.5-jy10.1/pydantic_core-2.50.5%2Bjy10.1-cp313-cp313-musllinux_1_2_x86_64.whl"
+      }
+    ],
+    "dependency": "pydantic-core",
+    "maintainedVersion": "2.50.5+jy10.1",
+    "notes": "Owner-maintained local-version artifact and corresponding source; not a PyPI release or a TillWeave product release.",
+    "publisher": {
+      "dependencyOnly": true,
+      "draft": false,
+      "prerelease": true,
+      "releaseID": 504700047,
+      "releaseURL": "https://github.com/WangJinyangX/ManuLattice/releases/tag/native-pydantic-core-2.50.5-jy10.1",
+      "repository": "WangJinyangX/ManuLattice",
+      "repositoryID": 1481669416,
+      "tag": "native-pydantic-core-2.50.5-jy10.1",
+      "tagCommit": "972bf6bdc814e5318723270a28d696878c9880f3"
+    },
+    "schema": "tillweave-maintained-native-runtime-public-assets-preview-v1",
+    "sourceBundle": {
+      "manifestSHA256": "a57498f1a9347b47d60dbe256d7d525c80d9c2c57ee1a7de6a8ddb11384676d8",
+      "materialCount": 201,
+      "memberCount": 204,
+      "noticeRolesSHA256": "04eff3368d3fd2032930aa78984841697838af86355a1c1e90bee9e41741dd3e",
+      "rebuildSHA256": "f1c8096af10daa13b6a6b5455c3ee036cfc73137a5bde61315459776b11f9fb7"
+    },
+    "upstreamVersion": "2.50.5",
+    "wheelTag": "cp313-cp313-musllinux_1_2_x86_64"
+  },
+  "nativeGraftSBOMSha256": "0138f36675baf74ccdabb08a7ee633bea30af94f2951f93d8e1bb85f8e34d576",
+  "notProductQualificationOrRelease": true,
+  "originalUpstreamRequirementsSha256": "b78604bcc78ec9087ec8ec74ecbb2b0e4d679e07415fb3a4345e271ce18fdb73",
+  "pureWheelOfficialRoster": [
+    {
+      "filename": "annotated_doc-0.0.7-py3-none-any.whl",
+      "name": "annotated-doc",
+      "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+      "size": 5286,
+      "url": "https://files.pythonhosted.org/packages/5e/b1/9530d6bee606979d54501adcc767d958a38929827f11a524b0d93429d2ad/annotated_doc-0.0.7-py3-none-any.whl",
+      "version": "0.0.7"
+    },
+    {
+      "filename": "annotated_types-0.8.0-py3-none-any.whl",
+      "name": "annotated-types",
+      "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+      "size": 13427,
+      "url": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl",
+      "version": "0.8.0"
+    },
+    {
+      "filename": "anyio-4.16.0-py3-none-any.whl",
+      "name": "anyio",
+      "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+      "size": 134521,
+      "url": "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl",
+      "version": "4.16.0"
+    },
+    {
+      "filename": "certifi-2026.11.20-py3-none-any.whl",
+      "name": "certifi",
+      "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+      "size": 127913,
+      "url": "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl",
+      "version": "2026.11.20"
+    },
+    {
+      "filename": "click-8.5.1-py3-none-any.whl",
+      "name": "click",
+      "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+      "size": 126163,
+      "url": "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl",
+      "version": "8.5.1"
+    },
+    {
+      "filename": "fastapi-0.141.1-py3-none-any.whl",
+      "name": "fastapi",
+      "sha256": "bfb91aa2d334c61cb35ba9a116fc123b3d3df31640b801cf57a7a78ec3f603b3",
+      "size": 131954,
+      "url": "https://files.pythonhosted.org/packages/cb/03/10388a42375ee7e4ac9b94eb2c5c569c8b5795e377e701c9ac3ad63de890/fastapi-0.141.1-py3-none-any.whl",
+      "version": "0.141.1"
+    },
+    {
+      "filename": "h11-0.16.0-py3-none-any.whl",
+      "name": "h11",
+      "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+      "size": 37515,
+      "url": "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl",
+      "version": "0.16.0"
+    },
+    {
+      "filename": "httpcore-1.0.9-py3-none-any.whl",
+      "name": "httpcore",
+      "sha256": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+      "size": 78784,
+      "url": "https://files.pythonhosted.org/packages/7e/f5/f66802a942d491edb555dd61e3a9961140fd64c90bce1eafd741609d334d/httpcore-1.0.9-py3-none-any.whl",
+      "version": "1.0.9"
+    },
+    {
+      "filename": "httpx-0.28.1-py3-none-any.whl",
+      "name": "httpx",
+      "sha256": "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad",
+      "size": 73517,
+      "url": "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl",
+      "version": "0.28.1"
+    },
+    {
+      "filename": "idna-3.22-py3-none-any.whl",
+      "name": "idna",
+      "sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+      "size": 70668,
+      "url": "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl",
+      "version": "3.22"
+    },
+    {
+      "filename": "pydantic-2.14.4-py3-none-any.whl",
+      "name": "pydantic",
+      "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+      "size": 494865,
+      "url": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+      "version": "2.14.4"
+    },
+    {
+      "filename": "starlette-1.10.0-py3-none-any.whl",
+      "name": "starlette",
+      "sha256": "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4",
+      "size": 80571,
+      "url": "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl",
+      "version": "1.10.0"
+    },
+    {
+      "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+      "name": "typing-extensions",
+      "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+      "size": 45571,
+      "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+      "version": "4.16.0"
+    },
+    {
+      "filename": "typing_inspection-0.4.5-py3-none-any.whl",
+      "name": "typing-inspection",
+      "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+      "size": 14874,
+      "url": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl",
+      "version": "0.4.5"
+    },
+    {
+      "filename": "uvicorn-0.52.4-py3-none-any.whl",
+      "name": "uvicorn",
+      "sha256": "f86e41a149d7d05a9969337e3946a9c171c06a5d42680896daaba624aeac8da1",
+      "size": 79871,
+      "url": "https://files.pythonhosted.org/packages/f1/79/4a20b54ab0491485ccd8c077db2d39187c7f12b3e15485d38a7be37c81b4/uvicorn-0.52.4-py3-none-any.whl",
+      "version": "0.52.4"
+    }
+  ],
+  "runtimeRequirementsSha256": "36463c382b0c9ea65b73417ec8f8ed1d99f0aa71a880b3f6f95bbed6905c8444",
+  "schema": "tillweave-maintained-agent-materials-v1",
+  "sourceHead": "b276d74051a4fc9fd1f35ee5712af706e3e51a2f"
+}

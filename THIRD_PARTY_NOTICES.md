@@ -37,3 +37,20 @@ TillWeave 自有源码按 [MIT](LICENSE) 许可提供。外部包和镜像保留
 
 - 受控报告使用改编自 [CampusEats](https://github.com/WangJinyangX/CampusEats) 的标准 OpenSSL CMS 封存工具（同一版权人和 MIT 许可），本仓使用独立收件证书。部分限定锁文件安装、平台识别和 Node 官方工具校验代码改编自 [CareContinuo](https://github.com/WangJinyangX/CareContinuo)，保留了[原 MIT 许可和作者声明](web/locked-tool/LICENSE-CareContinuo.txt)。这些脚本只支持本仓受审的特定锁和命令，不是通用包管理器。
 - 前端构建使用 [Lightning CSS](https://github.com/parcel-bundler/lightningcss)（MPL-2.0）。本仓的[工具源码配方、固定来源和变更说明](docs/build-stage-evidence.md)可还原公共上游源码与维护后的 Cargo.lock。GNU/musl 编译阶段保留上游 LICENSE 与实际锁。它是生成静态 CSS 的构建工具，并非自动随页面分发的 WASM 或服务进程。若分发含二进制的构建制品，须随该制品提供与实际二进制一致的受许可源码、修改、许可证与适用依赖声明；不能仅引用主页。
+
+### Maintained native Agent dependency
+
+The Agent runtime uses the exact musllinux CPython 3.13 build of Pydantic Core
+2.50.5+jy10.1 from the repository owner's [dependency-only release](https://github.com/WangJinyangX/ManuLattice/releases/tag/native-pydantic-core-2.50.5-jy10.1), not a PyPI release or a replacement of the original upstream requirements record.
+The corresponding-source and NOTICE companion is SHA-256
+`be09264a557053e81cbd886d079709dd61cc2c2ab5459ea03d14e8a99c3f8ced`;
+the wheel is SHA-256 `900b7c6f3b59766fd2c9920c386d26d93eac8c23815515693c52f9007bac7988`.
+Preparation verifies the source-first official asset identity, then the exact wheel;
+the original other 15 dependencies remain independently pinned. The dependency companion
+contains the maintained source, Cargo lock, attribution roles, applicable GCC/libgcc
+corresponding source and notices, rebuild instructions and external native SBOM.
+The source build selects and verifies the exact 68 notice/provenance files and places
+them in `/usr/share/licenses/tillweave/maintained-pydantic-core/` in the Agent image.
+Binary installed identity, runtime ABI, all-stage scan, and application-specific
+distribution review remain separate required evidence. This dependency release is
+not a TillWeave product release.

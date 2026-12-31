@@ -2,6 +2,8 @@
 
 维护者在已审查且与远端相同的干净 `main` 上执行。先核对平台与版本、当前唯一构建操作者、受控本机目录以及同一台构建机的磁盘和内存。按项目正规入口准备 Maven 依赖缓存，用官方发行物和校验值确认 Trivy 版本。不要把源代码根目录下的私有配置、原始扫描报告或登录信息上传到 Issue、PR 或 Release。
 
+两种扫描器入口均先在仓库根目录执行一次 `python -m agent.materials prepare`，验证或复用官方固定维护版 Agent 对应源码/NOTICE、wheel 及 15 个纯 Python wheel 的两个只读输入目录。此准备不安装依赖或执行构建。
+
 ```text
 python -m deploy.collect_build_stages <已验证的Trivy可执行文件> .local/acceptance/<本次唯一候选目录> vX.Y.Z
 ```

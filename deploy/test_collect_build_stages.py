@@ -33,13 +33,16 @@ class BuildCoverageTest(unittest.TestCase):
             with self.assertRaises(ValueError):checked_source_pom_marker(p,"1"*64)
 
     def test_exact_export_edges_not_just_sibling_bakes(self):
-        targets,_=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
+        targets,_=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies",ROOT/"native",ROOT/"pure")
         self.assertEqual(targets["api"]["target"].get("contexts"),{"build":"target:api-build"})
         self.assertEqual(targets["web"]["target"].get("contexts"),{"build":"target:web-build"})
         self.assertEqual(targets["web-build"]["target"].get("contexts"),{"css-musl":"target:web-css-musl"})
         self.assertEqual(targets["db-compiler"]["target"].get("contexts"),{"fetch":"target:db-fetch"})
         self.assertEqual(targets["db"]["target"].get("contexts"),{"fetch":"target:db-fetch","compiler":"target:db-compiler"})
         self.assertNotIn("contexts",targets["db-fetch"]["target"])
+        self.assertEqual(targets["agent"]["target"]["contexts"],{"tw_consumer":str((ROOT/"native").resolve()),
+                         "tw_public_wheels":str((ROOT/"pure").resolve())})
+        self.assertEqual([k for k,v in targets.items() if "tw_consumer" in v["target"].get("contexts",{})],["agent"])
 
     def test_edge_records_compare_renamed_roots_and_reject_content_changes(self):
         from deploy.stage_edges import compare, file_inventory
@@ -99,7 +102,7 @@ class BuildCoverageTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"coordinate"):resolver_inputs(root,[par])
 
     def test_all_actual_stages_and_test_recipes_must_be_named(self):
-        targets,bases=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies")
+        targets,bases=plan(ROOT,SOURCE,"v1.2.0",ROOT/"api/target/maven-dependencies",ROOT/"native",ROOT/"pure")
         self.assertEqual(set(targets),{"api-build","api","api-test","web-css-gnu","web-css-musl","web-build","web","db-fetch","db-compiler","db","worker","worker-test","agent"})
         self.assertEqual(len(bases),8)
         self.assertIn("mavenrepo",targets["api-test"]["target"]["contexts"])
@@ -116,10 +119,10 @@ class BuildCoverageTest(unittest.TestCase):
             p=root/"worker/Dockerfile"
             p.write_text("FROM alpine:latest\n")
             with self.assertRaisesRegex(ValueError,"new or unpinned"):
-                plan(root,SOURCE,"v1.2.0",root/"cache")
+                plan(root,SOURCE,"v1.2.0",root/"cache",root/"native",root/"pure")
             p.write_text((ROOT/"worker/Dockerfile").read_text()+"\nFROM alpine@sha256:"+"b"*64+" AS hidden\n")
             with self.assertRaisesRegex(ValueError,"new or unpinned"):
-                plan(root,SOURCE,"v1.2.0",root/"cache")
+                plan(root,SOURCE,"v1.2.0",root/"cache",root/"native",root/"pure")
 
     def test_sealed_seed_ignores_private_metadata_and_detects_wrong_hash(self):
         from deploy.seal_maven_inputs import sealed_seed
