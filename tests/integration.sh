@@ -109,6 +109,16 @@ store_coverage() {
         # This is deliberately before the independent API assertions revoke/stale the synthetic inputs.
         (cd "$source_dir/../web" && node locked-tool/run.mjs test --grep '@store-batch' --output=test-results/store-batch)
     fi
+    if [ "$requested" = web ] && [ "$1" = isolated-fixture ]; then
+        # All browser cases have finished; start the independent authenticated API fixture
+        # with fresh process state, on the same isolated data and synthetic Agent.
+        docker stop -t 5 "$api" >/dev/null
+        api=$(TW_AGENT_TOKEN="$browser_agent_token" docker run --rm --label "$run_label" -d --network "container:$db" \
+            -e TW_AGENT_TOKEN -e TW_AGENT_URL=http://127.0.0.1:8000 \
+            -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
+            --entrypoint java "$image" -jar "$api_jar")
+        unset browser_agent_token
+    fi
     TW_COVERAGE_DB="$db" TW_COVERAGE_LABEL="${run_label#*=}" TW_COVERAGE_PROVIDER_MODE="$1" TW_COVERAGE_TEST_SCOPE="$coverage_scope" \
         python -u ../agent/evaluation/store_coverage.py
 }
@@ -188,6 +198,10 @@ if [ "$mode" = web ]; then
         -e TW_AGENT_TOKEN -e TW_AGENT_URL=http://127.0.0.1:8000 \
         -e TW_JDBC_URL=jdbc:postgresql://127.0.0.1/tillweave -e TW_API_PASSWORD= \
         --entrypoint java "$image" -jar "$api_jar")
+    if [ "$requested" = web ]; then
+        unset browser_agent_token
+        browser_agent_token=$TW_AGENT_TOKEN
+    fi
     unset TW_AGENT_TOKEN
     if [ "$requested" = web-store-coverage ] || [ "$requested" = web-store-negative ]; then
         store_coverage isolated-fixture
