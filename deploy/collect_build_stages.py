@@ -216,7 +216,7 @@ def scan_maven(scanner, out, name, resolved, private=None):
     save(inventory,{p.relative_to(resolved).as_posix():file_sha(p) for p in jars})
     report=out/(name+".trivy.json")
     if private is None:
-        subprocess.run([scanner,"fs","--no-progress","--scanners","vuln","--severity",
+        subprocess.run([scanner,"rootfs","--no-progress","--scanners","vuln","--severity",
                         "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL","--ignorefile",os.devnull,"--list-all-pkgs",
                         "--format","json","--output",str(report),str(resolved)],check=True)
         data=json.loads(report.read_text(encoding="utf-8"))
