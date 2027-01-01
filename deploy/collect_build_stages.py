@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -118,6 +119,67 @@ def docker_cp(ref, source, dest):
         subprocess.run(["docker","rm","-v",cid], check=True)
 
 
+# Spring Boot 4.2.1 repackaging embeds this exact tool from its verified
+# loader-tools artifact, rather than resolving a separate runtime JAR.
+_BOOT_JARMODE = {
+    "runtime": "BOOT-INF/lib/spring-boot-jarmode-tools-4.2.1.jar",
+    "coordinate": "org.springframework.boot:spring-boot-jarmode-tools:4.2.1",
+    "carrier": "org/springframework/boot/spring-boot-loader-tools/4.2.1/spring-boot-loader-tools-4.2.1.jar",
+    "carrier_sha256": "4162c9061c94a1ff3cda7d12ed7cf966c3bed171e5eb4e60bd604602d5fb8c03",
+    "member": "META-INF/jarmode/spring-boot-jarmode-tools.jar",
+    "member_sha256": "7ebb25da59261abfaa2d5eafe3440f60b45ec74fd1d324fba5bffc5afb08c8a4",
+    "member_bytes": 64769,
+}
+
+
+def _packaged_boot_jarmode(repository, artifacts, entry, digest):
+    spec = _BOOT_JARMODE
+    if (entry.filename != spec["runtime"] or digest != spec["member_sha256"]
+            or entry.file_size != spec["member_bytes"]
+            or spec["carrier"] not in artifacts.get(spec["carrier_sha256"], [])):
+        raise ValueError("packaged JAR has no identical resolved Maven input")
+    if entry.is_dir() or entry.flag_bits & 1 or (entry.external_attr >> 16) & 0o170000 not in (0, 0o100000):
+        raise ValueError("packaged JAR embedded runtime entry is not an ordinary file")
+    carrier = repository / spec["carrier"]
+    if carrier.resolve() != repository.resolve() / spec["carrier"]:
+        raise ValueError("packaged JAR embedded carrier is not an ordinary reviewed path")
+    def identity(st):
+        return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    def cross(st):
+        return (st.st_dev, st.st_ino, st.st_nlink, st.st_size, st.st_mtime_ns)
+    before = carrier.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or getattr(before, "st_file_attributes", 0) & 0x400:
+        raise ValueError("packaged JAR embedded carrier is not an ordinary file")
+    with carrier.open("rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or cross(opened) != cross(before):
+            raise ValueError("packaged JAR embedded carrier descriptor differs")
+        if hashlib.file_digest(stream, "sha256").hexdigest() != spec["carrier_sha256"]:
+            raise ValueError("packaged JAR embedded carrier differs from the reviewed Maven input")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            matches = [item for item in archive.infolist() if item.filename == spec["member"]]
+            if len(matches) != 1 or matches[0].is_dir() or matches[0].flag_bits & 1:
+                raise ValueError("packaged JAR embedded member is missing or ambiguous")
+            member = matches[0]
+            if (member.file_size != spec["member_bytes"]
+                    or (member.external_attr >> 16) & 0o170000 not in (0, 0o100000)):
+                raise ValueError("packaged JAR embedded member differs from reviewed role")
+            with archive.open(member) as embedded:
+                actual = hashlib.file_digest(embedded, "sha256").hexdigest()
+            if actual != digest:
+                raise ValueError("packaged JAR embedded member bytes differ")
+        after_fd = os.fstat(stream.fileno())
+        after_path = carrier.lstat()
+        if (identity(opened) != identity(after_fd) or identity(before) != identity(after_path)
+                or cross(after_fd) != cross(after_path)
+                or getattr(after_path, "st_file_attributes", 0) & 0x400):
+            raise ValueError("packaged JAR embedded carrier changed during verification")
+    return {"coordinate": spec["coordinate"], "carrierInput": spec["carrier"],
+            "carrierSha256": spec["carrier_sha256"], "memberPath": spec["member"],
+            "memberSha256": actual, "memberBytes": member.file_size}
+
+
 def check_packaged_jars(application, repository):
     """Verify exact binary resolution. A build cache is a superset, not the runtime classpath."""
     artifacts = {}
@@ -134,9 +196,11 @@ def check_packaged_jars(application, repository):
                 raise ValueError("duplicate packaged dependency entry")
             with app.open(x) as content:
                 h = hashlib.file_digest(content,"sha256").hexdigest()
-            if h not in artifacts:
-                raise ValueError("packaged JAR has no identical resolved Maven input")
-            found[x.filename] = {"sha256":h,"matchingInputs":sorted(artifacts[h])}
+            if h in artifacts:
+                found[x.filename] = {"sha256":h,"matchingInputs":sorted(artifacts[h])}
+            else:
+                embedded = _packaged_boot_jarmode(repository, artifacts, x, h)
+                found[x.filename] = {"sha256":h,"matchingInputs":[],"embeddedInput":embedded}
     if not found:
         raise ValueError("no packaged runtime dependencies")
     return found
