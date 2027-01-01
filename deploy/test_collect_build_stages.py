@@ -149,6 +149,57 @@ class BuildCoverageTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"without a verified checksum"):
                 sealed_seed(seed,root/"missing")
 
+    def test_packaged_runtime_embedded_boot_tool_requires_exact_carrier_and_member(self):
+        import hashlib
+        import zipfile
+        from unittest.mock import patch
+        from deploy import collect_build_stages as stages
+        actual = stages._BOOT_JARMODE
+        self.assertEqual(actual["coordinate"], "org.springframework.boot:spring-boot-jarmode-tools:4.2.1")
+        self.assertEqual(actual["member_bytes"], 64769)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); cache = root / "cache"; cache.mkdir()
+            carrier = cache / actual["carrier"]
+            carrier.parent.mkdir(parents=True)
+            body = b"synthetic embedding only"; bundle = root / "api.jar"
+            with zipfile.ZipFile(carrier, "w") as z:
+                z.writestr(actual["member"], body)
+            spec = dict(actual, member_bytes=len(body),
+                        member_sha256=hashlib.sha256(body).hexdigest(),
+                        carrier_sha256=hashlib.sha256(carrier.read_bytes()).hexdigest())
+            def app(name, payload):
+                with zipfile.ZipFile(bundle, "w") as z:
+                    z.writestr(name, payload)
+            with patch.object(stages, "_BOOT_JARMODE", spec):
+                app(actual["runtime"], body)
+                row = stages.check_packaged_jars(bundle, cache)[actual["runtime"]]
+                self.assertEqual(row["matchingInputs"], [])
+                self.assertEqual(row["embeddedInput"]["carrierInput"], actual["carrier"])
+                self.assertEqual(row["embeddedInput"]["memberSha256"], spec["member_sha256"])
+                app("BOOT-INF/lib/unreviewed.jar", body)
+                with self.assertRaisesRegex(ValueError, "no identical"):
+                    stages.check_packaged_jars(bundle, cache)
+                app(actual["runtime"], b"different")
+                with self.assertRaisesRegex(ValueError, "no identical"):
+                    stages.check_packaged_jars(bundle, cache)
+                link = zipfile.ZipInfo(actual["runtime"])
+                link.create_system = 3
+                link.external_attr = 0o120777 << 16
+                with zipfile.ZipFile(bundle, "w") as z:
+                    z.writestr(link, body)
+                with self.assertRaisesRegex(ValueError, "not an ordinary"):
+                    stages.check_packaged_jars(bundle, cache)
+                encrypted = zipfile.ZipInfo(actual["runtime"])
+                encrypted.flag_bits = 1
+                encrypted.file_size = len(body)
+                with self.assertRaisesRegex(ValueError, "not an ordinary"):
+                    stages._packaged_boot_jarmode(cache, {spec["carrier_sha256"]: [spec["carrier"]]},
+                                                  encrypted, spec["member_sha256"])
+                app(actual["runtime"], body)
+                carrier.rename(carrier.with_name("wrong.jar"))
+                with self.assertRaisesRegex(ValueError, "no identical"):
+                    stages.check_packaged_jars(bundle, cache)
+
     def test_packaged_runtime_jars_must_match_exact_builder_bytes(self):
         from deploy.collect_build_stages import check_packaged_jars
         import zipfile

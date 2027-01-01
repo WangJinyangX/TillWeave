@@ -273,7 +273,7 @@ class Scanner:
                 "runtime": self.runtime, "actualRuntime": self.proof, "dbBeforeAfterEqual": True,
                 "dbAfter": after, "runLabel": self.label}
 
-    def _scan(self, source, raw_path, *, image=False, source_scan=False, cdx_path=None):
+    def _scan(self, source, raw_path, *, image=False, source_scan=False, maven_material=False, cdx_path=None):
         # Each container reads only that isolated input and writes only a fresh report folder.
         source = plain(self.out, source, directory=not image)
         if (raw_path.parent != self.out or raw_path.exists() or cdx_path is not None
@@ -285,7 +285,7 @@ class Scanner:
             input_mount, target = mount(source.parent, "/input", readonly=True), "/input/" + source.name
             base = ["image", "--input", target]
         else:
-            input_mount, target, base = mount(source, "/input", readonly=True), "/input", ["fs"]
+            input_mount, target, base = mount(source, "/input", readonly=True), "/input", ["rootfs" if maven_material else "fs"]
         flags = ["--offline-scan", "--skip-db-update", "--skip-java-db-update", "--no-progress",
                  "--severity", SEVERITIES, "--ignorefile", "/dev/null", "--list-all-pkgs", "--exit-code", "1",
                  "--scanners", "vuln,secret" if image else ("vuln,secret,misconfig" if source_scan else "vuln")]
@@ -330,7 +330,7 @@ class Scanner:
         return inspect.summarize_report(raw, raw_sha, code, target)
 
     def maven(self, directory, path):
-        raw, code, target, raw_sha = self._scan(directory, path)
+        raw, code, target, raw_sha = self._scan(directory, path, maven_material=True)
         if (raw.get("SchemaVersion") != 2 or raw.get("ArtifactType") != "filesystem"
                 or raw.get("ArtifactName") != target or raw.get("Trivy", {}).get("Version") != inspect.SCANNER_VERSION):
             raise ValueError("private Maven scan identity differs")

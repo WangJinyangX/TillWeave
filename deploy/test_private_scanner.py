@@ -126,8 +126,37 @@ class PrivateScannerContract(unittest.TestCase):
                 self.assertIn(flag,observed[0])
             self.assertIn("UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL",observed[0])
             self.assertIn("vuln,secret,misconfig",observed[0])
+            self.assertIn("fs", observed[0])
+            self.assertNotIn("rootfs", observed[0])
             self.assertIn("/dev/null",observed[0])
             with self.assertRaises(ValueError): obj._scan(source,path,source_scan=True)
+
+    def test_maven_material_runs_rootfs_without_changing_source_scan(self):
+        from unittest.mock import patch
+        from deploy.private_scanner import Scanner
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d); source=out/"resolver"; source.mkdir(); cache=out/"cache"; cache.mkdir()
+            obj=Scanner.__new__(Scanner); obj.out=out; obj.cache=cache; obj.label="2"*32; obj.runtime={"root":D}
+            path=out/"maven.json"; observed=[]
+            raw={"SchemaVersion":2,"ArtifactType":"filesystem","ArtifactName":"/input",
+                 "Trivy":{"Version":"0.77.0"},"Results":[{"Class":"lang-pkgs","Packages":[{"Name":"synthetic"}]}]}
+            def fake(args):
+                observed.append(args)
+                selected=[x for x in args if x.startswith("type=bind,source=") and x.endswith(",target=/reports")]
+                self.assertEqual(len(selected),1)
+                folder=Path(selected[0].removeprefix("type=bind,source=").removesuffix(",target=/reports"))
+                (folder/"original.json").write_text(json.dumps(raw),encoding="utf-8")
+                return 0,None
+            with patch("deploy.private_scanner.inspect.run_scanner",side_effect=fake):
+                result, digest=obj.maven(source,path)
+            self.assertEqual(result,raw)
+            self.assertEqual(digest,hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertIn("rootfs",observed[0]);self.assertNotIn("fs",observed[0])
+            for flag in ("--offline-scan","--skip-db-update","--skip-java-db-update","--list-all-pkgs",
+                         "--exit-code","UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL","vuln","/dev/null"):
+                self.assertIn(flag,observed[0])
+            self.assertEqual(observed[0][-1],"/input")
+            self.assertTrue(any(x.endswith(",target=/input,readonly") for x in observed[0]))
 
     def test_exclusive_regular_input_rejects_link_count(self):
         import stat
